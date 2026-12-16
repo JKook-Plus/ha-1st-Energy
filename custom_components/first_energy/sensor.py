@@ -45,6 +45,9 @@ TOU_BANDS = ["peak", "off_peak", "shoulder", "solar_sponge"]
 class FirstEnergySensorDescription(SensorEntityDescription):
     value: Callable[[FirstEnergyData], Decimal | date | float | str | None]
     attributes: Callable[[FirstEnergyData], dict[str, Any]] | None = None
+    # Reads only what setup fetched, which no later poll changes, so it stays
+    # available when one fails.
+    from_setup: bool = False
 
 
 SENSORS: tuple[FirstEnergySensorDescription, ...] = (
@@ -89,24 +92,28 @@ DIAGNOSTIC_SENSORS: tuple[FirstEnergySensorDescription, ...] = (
         key="nmi",
         translation_key="nmi",
         entity_category=EntityCategory.DIAGNOSTIC,
+        from_setup=True,
         value=lambda data: data.service_point.nmi,
     ),
     FirstEnergySensorDescription(
         key="distributor",
         translation_key="distributor",
         entity_category=EntityCategory.DIAGNOSTIC,
+        from_setup=True,
         value=lambda data: data.service_point.distributor,
     ),
     FirstEnergySensorDescription(
         key="network_tariff",
         translation_key="network_tariff",
         entity_category=EntityCategory.DIAGNOSTIC,
+        from_setup=True,
         value=lambda data: data.service_point.network_tariff_code,
     ),
     FirstEnergySensorDescription(
         key="loss_factor",
         translation_key="loss_factor",
         entity_category=EntityCategory.DIAGNOSTIC,
+        from_setup=True,
         suggested_display_precision=4,
         value=lambda data: data.service_point.loss_factor,
         attributes=lambda data: {
@@ -118,6 +125,7 @@ DIAGNOSTIC_SENSORS: tuple[FirstEnergySensorDescription, ...] = (
         key="meter",
         translation_key="meter",
         entity_category=EntityCategory.DIAGNOSTIC,
+        from_setup=True,
         value=lambda data: m.meter_id if (m := data.service_point.consumption_meter) else None,
         attributes=lambda data: {
             "installation_type": m.installation_type if (
@@ -242,6 +250,10 @@ class FirstEnergySensor(CoordinatorEntity[FirstEnergyCoordinator], SensorEntity)
         self._attr_device_info = _device_info(coordinator)
 
     @property
+    def available(self) -> bool:
+        return self.entity_description.from_setup or super().available
+
+    @property
     def native_value(self) -> Decimal | date | float | str | None:
         return self.entity_description.value(self.coordinator.data)
 
@@ -259,6 +271,9 @@ class FirstEnergyTariffSensor(CoordinatorEntity[FirstEnergyCoordinator], SensorE
     for when the rate next changes, or local midnight, whichever is
     sooner; midnight is when a plan starts or ends. The plan's times are
     the meter's local time, which isn't necessarily Home Assistant's.
+
+    Worked out here from the plans the coordinator keeps, not from the last
+    poll, so it carries on through polls that fail.
     """
 
     entity_description: FirstEnergyTariffSensorDescription
@@ -281,8 +296,19 @@ class FirstEnergyTariffSensor(CoordinatorEntity[FirstEnergyCoordinator], SensorE
 
     def _current(self) -> Tariff:
         now = self._now()
-        plan = _current_plan(self.coordinator.data.plans, now.date())
+        plan = _current_plan(self.coordinator.plans, now.date())
         return Tariff(plan, plan.rate_at(now) if plan else None, self.coordinator.include_gst)
+
+    @property
+    def available(self) -> bool:
+        """Whether the last poll worked does not matter here.
+
+        The plans it reads outlast a failed poll. Going unavailable instead
+        froze anything costing energy by this price until a poll next
+        worked, which then charged everything used in between at the rate
+        in force by then.
+        """
+        return True
 
     @property
     def native_value(self) -> Decimal | date | str | None:
@@ -314,7 +340,7 @@ class FirstEnergyTariffSensor(CoordinatorEntity[FirstEnergyCoordinator], SensorE
         now = self._now()
         midnight = datetime.combine(
             now.date() + timedelta(days=1), datetime.min.time(), tzinfo=now.tzinfo)
-        plan = plan_on(self.coordinator.data.plans, now.date())
+        plan = plan_on(self.coordinator.plans, now.date())
         change = plan.next_change(now) if plan else None
         self._unsub_change = async_track_point_in_time(
             self.hass, self._changed, min(change, midnight) if change else midnight)

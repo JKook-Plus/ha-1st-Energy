@@ -16,7 +16,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -61,6 +62,23 @@ PAGE_SIZE = 100
 # burst of rapid logins during the original reverse-engineering may already have
 # tripped a temporary block, so backfill deliberately ambles.
 BACKFILL_DELAY_SECONDS = 2.0
+
+
+@contextmanager
+def _transport_errors(what: str) -> Iterator[None]:
+    """Raise a failure to reach the server as this client's own error.
+
+    Signing in reaches the portal as well as the API, and fails the same
+    ways. Its errors used to escape as aiohttp's own, past every handler for
+    FirstEnergyError, and a setup that hit one failed for good rather than
+    being retried.
+    """
+    try:
+        yield
+    except aiohttp.ClientError as err:
+        raise FirstEnergyError(f"{what} failed: {err}") from err
+    except TimeoutError as err:
+        raise FirstEnergyError(f"{what} timed out") from err
 
 
 class FirstEnergyClient:
@@ -122,18 +140,16 @@ class FirstEnergyClient:
         interrupting the user for.
         """
         for attempt in (1, 2):
-            headers = {**self._base_headers(), **await self._auth.async_headers()}
-            try:
+            with _transport_errors("sign-in"):
+                credentials = await self._auth.async_headers()
+            headers = {**self._base_headers(), **credentials}
+            with _transport_errors(f"request to {path}"):
                 async with self._session.get(
                     f"{self._api}{path}", headers=headers, timeout=DEFAULT_TIMEOUT
                 ) as response:
                     status = response.status
                     body = await response.text()
                     response_headers = dict(response.headers)
-            except aiohttp.ClientError as err:
-                raise FirstEnergyError(f"request to {path} failed: {err}") from err
-            except TimeoutError as err:
-                raise FirstEnergyError(f"request to {path} timed out") from err
 
             if status == 401 and attempt == 1:
                 _LOGGER.debug("401 on %s; refreshing tokens and retrying", path)
@@ -156,7 +172,8 @@ class FirstEnergyClient:
     # ------------------------------------------------------------ endpoints
 
     async def async_validate_credentials(self) -> None:
-        await self._auth.async_validate_credentials()
+        with _transport_errors("sign-in"):
+            await self._auth.async_validate_credentials()
 
     async def async_get_accounts(self, fuel_type: str = "ELECTRICITY") -> tuple[Account, ...]:
         payload = await self._async_get(f"/v1/energy/accounts?fuel-type={fuel_type}")
