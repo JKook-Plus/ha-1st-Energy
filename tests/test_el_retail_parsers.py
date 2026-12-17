@@ -92,14 +92,24 @@ class TestInvoices:
 
 class TestUsageChart:
     def test_bands_and_feed_in_are_kept_apart(self):
-        months = parse_usage_chart(load("elr_usage_chart"), 2026)
+        months = parse_usage_chart(load("elr_usage_chart"), None, 2026)
         november = next(m for m in months if m.month == date(2026, 11, 1))
         assert [name for name, _ in november.bands] == ["Peak", "Shoulder", "Off Peak"]
         assert november.feed_in_kwh is not None and november.feed_in_kwh > 0
         assert november.consumption_kwh == pytest.approx(sum(k for _, k in november.bands))
 
+    def test_each_month_has_its_cost_without_the_feed_in_credit(self):
+        portal = Portal()
+        portal.fill(date(2026, 10, 30), date(2026, 11, 2))
+        months = parse_usage_chart(
+            portal.year_chart(2026, "USAGE"), portal.year_chart(2026, "COST"), 2026)
+        assert {m.month.month: m.cost_aud for m in months if m.has_data} == {
+            10: pytest.approx(portal.cost(date(2026, 10, 1), date(2026, 10, 31)), abs=0.002),
+            11: pytest.approx(portal.cost(date(2026, 11, 1), date(2026, 11, 30)), abs=0.002),
+        }
+
     def test_months_without_readings_have_no_data(self):
-        months = parse_usage_chart(load("elr_usage_chart"), 2026)
+        months = parse_usage_chart(load("elr_usage_chart"), None, 2026)
         assert [m.month.month for m in months if not m.has_data] == [12]
 
     def test_categories_without_a_year_take_the_requested_one(self):
@@ -108,25 +118,25 @@ class TestUsageChart:
         for series in payload["series"]:
             for point in series["data"]:
                 point["category"] = point["category"].split()[0]
-        months = parse_usage_chart(payload, 2026)
+        months = parse_usage_chart(payload, None, 2026)
         assert months[0].month == date(2026, 1, 1)
 
     def test_a_chart_of_another_year_is_no_data(self):
         """What asking for a year before the account existed might return."""
         payload = load("elr_usage_chart")
-        assert parse_usage_chart(payload, 2025) == ()
+        assert parse_usage_chart(payload, None, 2025) == ()
         payload["subTitle"] = None
-        assert parse_usage_chart(payload, 2025) == ()
+        assert parse_usage_chart(payload, None, 2025) == ()
 
     @pytest.mark.parametrize("payload", [None, {}, {"series": [], "yAxis": []}])
     def test_no_chart_is_no_data(self, payload):
-        assert parse_usage_chart(payload, 2026) == ()
+        assert parse_usage_chart(payload, None, 2026) == ()
 
     def test_a_chart_in_dollars_is_refused(self):
         payload = load("elr_usage_chart")
         payload["yAxis"][0]["units"] = "$"
         with pytest.raises(ParseError):
-            parse_usage_chart(payload, 2026)
+            parse_usage_chart(payload, None, 2026)
 
 
 DAY = date(2026, 12, 3)
@@ -162,6 +172,12 @@ class TestDailyTotals:
             parse_daily_totals(
                 portal.month_chart(MONTH, "USAGE"), portal.month_chart(MONTH, "COST"),
                 date(2026, 11, 1))
+
+    def test_a_month_that_starts_on_the_day_the_account_opened(self, portal):
+        portal.opened = date(2026, 12, 9)
+        days = parse_daily_totals(
+            portal.month_chart(MONTH, "USAGE"), portal.month_chart(MONTH, "COST"), MONTH)
+        assert len(days) == 31
 
     def test_the_two_charts_cannot_be_swapped(self, portal):
         with pytest.raises(ParseError, match="expected kwh"):

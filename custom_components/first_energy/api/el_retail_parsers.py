@@ -212,15 +212,24 @@ def _chart_start(payload: Any) -> date | None:
         return None
 
 
-def _check_start(payload: Any, expected: date) -> None:
-    """Refuse a chart of another period.
+def _check_period(payload: Any, expected: date, fmt: str) -> None:
+    """Refuse a chart of another period than `expected`, compared as `fmt` writes it.
 
     Its points carry only a day or a time, so an API that answered with
     some other month or day would otherwise be filed under this one.
     """
     start = _chart_start(payload)
-    if start is not None and start != expected:
+    if start is not None and start.strftime(fmt) != expected.strftime(fmt):
         raise ParseError(f"usage chart: asked for {expected}, got {start}")
+
+
+def _total[T](bands: dict[str, list[tuple[T, float]]]) -> dict[T, float]:
+    """The bands added together."""
+    out: dict[T, float] = {}
+    for points in bands.values():
+        for key, value in points:
+            out[key] = out.get(key, 0.0) + value
+    return out
 
 
 def _month(text: str, year: int) -> date | None:
@@ -242,31 +251,33 @@ def _clock_minute(text: str) -> int | None:
     return hour * 60 + minute if hour < 24 and minute < 60 else None
 
 
-def parse_usage_chart(payload: Any, year: int) -> tuple[MonthlyUsage, ...]:
-    """The year view in kWh: usage by month, oldest first.
+def parse_usage_chart(usage: Any, cost: Any, year: int) -> tuple[MonthlyUsage, ...]:
+    """The year view in kWh and in dollars: usage by month, oldest first.
 
     Empty if the chart is of another year, which is what asking for a year
     before the account existed may return.
     """
-    start = _chart_start(payload)
-    if start is not None and start.year != year:
-        return ()
-    bands, feed_in = _chart(payload, KWH, lambda text: _month(text, year))
+    for payload in (usage, cost):
+        start = _chart_start(payload)
+        if start is not None and start.year != year:
+            return ()
+    bands, feed_in = _chart(usage, KWH, lambda text: _month(text, year))
+    priced, _ = _chart(cost, DOLLARS, lambda text: _month(text, year))
 
     by_month: dict[date, dict[str, float]] = {}
     for name, points in bands.items():
         for month, kwh in points:
             split = by_month.setdefault(month, {})
             split[name] = split.get(name, 0.0) + kwh
-    exported: dict[date, float] = {}
-    for month, kwh in feed_in:
-        exported[month] = exported.get(month, 0.0) + kwh
+    exported = _total({FEED_IN: feed_in})
+    charge = _total(priced)
 
     return tuple(
         MonthlyUsage(
             month=m,
             bands=tuple(by_month.get(m, {}).items()),
             feed_in_kwh=exported.get(m),
+            cost_aud=charge.get(m, 0.0),
         )
         for m in sorted(set(by_month) | set(exported)) if m.year == year
     )
@@ -283,20 +294,16 @@ def parse_daily_totals(usage: Any, cost: Any, month: date) -> tuple[DayTotals, .
         except ValueError:
             return None
 
-    def total(points: list[tuple[date, float]]) -> dict[date, float]:
-        out: dict[date, float] = {}
-        for key, value in points:
-            out[key] = out.get(key, 0.0) + value
-        return out
-
     for payload in (usage, cost):
-        _check_start(payload, month)
+        # Not the day: the subtitle stops at today in the current month, so
+        # it may well start late in the month an account was opened.
+        _check_period(payload, month, "%Y-%m")
     used, exported = _chart(usage, KWH, day)
     priced, _ = _chart(cost, DOLLARS, day)
 
-    consumption = total([p for points in used.values() for p in points])
-    feed_in = total(exported)
-    charge = total([p for points in priced.values() for p in points])
+    consumption = _total(used)
+    feed_in = _total({FEED_IN: exported})
+    charge = _total(priced)
     return tuple(
         DayTotals(
             day=d,
@@ -314,7 +321,7 @@ def parse_interval_day(usage: Any, cost: Any, day: date) -> IntervalDay:
     Feed-in is priced as a negative charge, and becomes a positive credit.
     """
     for payload in (usage, cost):
-        _check_start(payload, day)
+        _check_period(payload, day, "%Y-%m-%d")
     used, exported = _chart(usage, KWH, _clock_minute)
     priced, credited = _chart(cost, DOLLARS, _clock_minute)
 

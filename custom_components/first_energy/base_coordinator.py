@@ -61,6 +61,9 @@ class PortalCoordinator[DataT](DataUpdateCoordinator[DataT]):
 
     config_entry: ConfigEntry
 
+    # The repair raised when imports keep failing, by its translation key.
+    failing_issue = "backfill_failing"
+
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, name: str) -> None:
         super().__init__(
             hass,
@@ -136,8 +139,7 @@ class PortalCoordinator[DataT](DataUpdateCoordinator[DataT]):
             self._backfill_failed(meter_id, err)
             return
 
-        self._backfill_failures = 0
-        ir.async_delete_issue(self.hass, DOMAIN, self._backfill_issue_id)
+        self._import_worked()
         self._update_entry_data({CONF_BACKFILL_DONE: True}, remove=(CONF_BACKFILL_CURSOR,))
         _LOGGER.info("Backfill complete for NMI %s: %d hourly buckets", meter_id, hours)
 
@@ -148,27 +150,24 @@ class PortalCoordinator[DataT](DataUpdateCoordinator[DataT]):
         return date.fromisoformat(cursor) if cursor else None
 
     def _save_backfill_cursor(self, last_imported: date) -> None:
-        self._update_entry_data(
-            {CONF_BACKFILL_CURSOR: (last_imported + timedelta(days=1)).isoformat()})
+        following = last_imported + timedelta(days=1)
+        if (cursor := self._backfill_cursor) is None or following > cursor:
+            # An attempt that got further isn't one more failure in a row,
+            # even if it then stops. A long history may take several.
+            self._import_worked()
+        self._update_entry_data({CONF_BACKFILL_CURSOR: following.isoformat()})
 
     @property
     def _backfill_issue_id(self) -> str:
         return f"backfill_failing_{self.config_entry.entry_id}"
 
-    def _backfill_failed(self, meter_id: str, err: Exception) -> None:
-        """Back off, and tell the user once it is clearly not going away.
+    def _import_worked(self) -> None:
+        self._backfill_failures = 0
+        ir.async_delete_issue(self.hass, DOMAIN, self._backfill_issue_id)
 
-        Not fatal: each poll keeps the recent days current, and the next
-        attempt resumes from the saved cursor rather than the start.
-        """
+    def _import_failed(self, meter_id: str, err: Exception) -> None:
+        """Count a failure, and tell the user once it is clearly not going away."""
         self._backfill_failures += 1
-        self._backfill_polls_to_skip = min(
-            2 ** (self._backfill_failures - 1), BACKFILL_MAX_SKIPPED_POLLS
-        )
-        _LOGGER.warning(
-            "Backfill for %s did not complete (attempt %d), retrying in %d polls: %s",
-            meter_id, self._backfill_failures, self._backfill_polls_to_skip + 1, err,
-        )
         if self._backfill_failures >= BACKFILL_FAILURES_BEFORE_ISSUE:
             ir.async_create_issue(
                 self.hass,
@@ -176,13 +175,30 @@ class PortalCoordinator[DataT](DataUpdateCoordinator[DataT]):
                 self._backfill_issue_id,
                 is_fixable=False,
                 severity=ir.IssueSeverity.WARNING,
-                translation_key="backfill_failing",
+                translation_key=self.failing_issue,
                 translation_placeholders={
                     "nmi": meter_id,
                     "attempts": str(self._backfill_failures),
                     "error": str(err) or type(err).__name__,
                 },
             )
+
+    def _backfill_failed(self, meter_id: str, err: Exception) -> None:
+        """Back off from the history import.
+
+        Not fatal: each poll keeps the recent days current, and the next
+        attempt resumes from the saved cursor rather than the start.
+        """
+        self._import_failed(meter_id, err)
+        self._backfill_polls_to_skip = min(
+            2 ** (self._backfill_failures - 1), BACKFILL_MAX_SKIPPED_POLLS
+        )
+        _LOGGER.warning(
+            "Backfill for %s did not complete (attempt %d), retrying in %d polls: %s",
+            meter_id, self._backfill_failures, self._backfill_polls_to_skip + 1, err,
+            # A fault in this code, not in the portal's answer, needs its traceback.
+            exc_info=None if isinstance(err, FirstEnergyError) else err,
+        )
 
     def _update_entry_data(
         self, values: dict[str, Any], *, remove: tuple[str, ...] = ()

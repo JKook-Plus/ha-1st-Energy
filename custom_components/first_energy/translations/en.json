@@ -119,6 +119,10 @@
     "backfill_failing": {
       "title": "1st Energy history import keeps failing",
       "description": "Importing past usage for meter {nmi} has failed {attempts} times in a row. Recent days are still being updated, and each retry continues from where the last one stopped.\n\nLast error: {error}\n\nIf this persists, check the Home Assistant log for details. It clears on its own once an import succeeds."
+    },
+    "import_failing": {
+      "title": "1st Energy usage import keeps failing",
+      "description": "Importing usage for meter {nmi} from the EL Retail portal has failed {attempts} times in a row, so the Energy dashboard may be missing days. The balance and bill sensors aren't affected. It keeps trying, and continues from what is already stored.\n\nLast error: {error}\n\nIf this persists, check the Home Assistant log for details. It clears on its own once an import succeeds."
     }
   }
 }

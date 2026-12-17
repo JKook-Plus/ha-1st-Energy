@@ -231,12 +231,10 @@ async def async_import_buckets(
     if not buckets:
         return 0
 
-    await _async_write_series(
-        hass,
-        _metadata(statistic_id(nmi, STAT_ENERGY), f"{display_name} energy",
-                  UnitOfEnergy.KILO_WATT_HOUR, "energy"),
-        [(b.start, b.energy_kwh) for b in buckets],
-    )
+    # The total energy goes last. What is missing or has changed is worked out
+    # from the totals, so if this is interrupted they must not look finished
+    # while the bands are not.
+    await _async_write_bands(hass, nmi, buckets, display_name)
     # No unit, as core's opower does: the Energy dashboard shows costs in
     # the user's configured currency and ignores a statistic's own unit.
     # Hours without a cost are left out rather than written as free.
@@ -245,7 +243,12 @@ async def async_import_buckets(
         _metadata(statistic_id(nmi, STAT_COST), f"{display_name} cost", None, None),
         [(b.start, b.cost_aud) for b in buckets if b.cost_aud is not None],
     )
-    await _async_write_bands(hass, nmi, buckets, display_name)
+    await _async_write_series(
+        hass,
+        _metadata(statistic_id(nmi, STAT_ENERGY), f"{display_name} energy",
+                  UnitOfEnergy.KILO_WATT_HOUR, "energy"),
+        [(b.start, b.energy_kwh) for b in buckets],
+    )
     await get_instance(hass).async_block_till_done()
 
     _LOGGER.debug(

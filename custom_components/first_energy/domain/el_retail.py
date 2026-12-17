@@ -84,7 +84,8 @@ class MonthlyUsage:
 
     `bands` holds consumption by time-of-use band, named as the API names
     them ("Peak", "Off Peak"). Feed-in is kept apart, because it is energy
-    sent to the grid rather than drawn from it.
+    sent to the grid rather than drawn from it. `cost_aud` is as for a day;
+    see `DayTotals`.
 
     The portal adds a month up from the days it has readings for, so a month
     it is still receiving readings for shows a part total.
@@ -93,6 +94,7 @@ class MonthlyUsage:
     month: date
     bands: tuple[tuple[str, float], ...]
     feed_in_kwh: float | None
+    cost_aud: float = 0.0
 
     @property
     def consumption_kwh(self) -> float:
@@ -156,6 +158,10 @@ class IntervalDay:
     @property
     def feed_in_kwh(self) -> float:
         return sum(kwh for _, kwh in self.feed_in)
+
+    @property
+    def cost_aud(self) -> float:
+        return sum(aud for band in self.cost.values() for _, aud in band)
 
 
 def next_month(month: date) -> date:

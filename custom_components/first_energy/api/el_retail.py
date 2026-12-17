@@ -201,38 +201,34 @@ class ElrClient:
             f"/api/accounts/{quote(account_number)}/transactions"
             f"?rows={TRANSACTION_ROWS}&page=1"))
 
-    async def _async_get_chart(
-        self, utility_account_id: str, period: str, interval: str, mode: str
-    ) -> Any:
-        return await self._async_get(
-            f"/api/utility/{quote(utility_account_id)}/usage-chart"
-            f"?{period}&productType=POWER&viewInterval={interval}&viewMode={mode}")
+    async def _async_get_charts(
+        self, utility_account_id: str, period: str, interval: str
+    ) -> tuple[Any, Any]:
+        """One view of the electricity chart, in kilowatt-hours and in dollars."""
+        usage, cost = [
+            await self._async_get(
+                f"/api/utility/{quote(utility_account_id)}/usage-chart"
+                f"?{period}&productType=POWER&viewInterval={interval}&viewMode={mode}")
+            for mode in ("USAGE", "COST")
+        ]
+        return usage, cost
 
     async def async_get_monthly_usage(
         self, utility_account_id: str, year: int
     ) -> tuple[MonthlyUsage, ...]:
-        """Electricity by month for one calendar year."""
+        """Electricity and its cost by month for one calendar year."""
         return parse_usage_chart(
-            await self._async_get_chart(utility_account_id, f"year={year}", "year", "USAGE"),
-            year)
+            *await self._async_get_charts(utility_account_id, f"year={year}", "year"), year)
 
     async def async_get_daily_totals(
         self, utility_account_id: str, month: date
     ) -> tuple[DayTotals, ...]:
         """Electricity and its cost by day for the month `month` falls in."""
         month = month.replace(day=1)
-        period = f"year={month.year}&month={month.month}"
-        usage, cost = [
-            await self._async_get_chart(utility_account_id, period, "month", mode)
-            for mode in ("USAGE", "COST")
-        ]
-        return parse_daily_totals(usage, cost, month)
+        return parse_daily_totals(*await self._async_get_charts(
+            utility_account_id, f"year={month.year}&month={month.month}", "month"), month)
 
     async def async_get_interval_day(self, utility_account_id: str, day: date) -> IntervalDay:
         """One day's electricity and cost, at the meter's own resolution."""
-        period = f"year={day.year}&month={day.month}&day={day.day}"
-        usage, cost = [
-            await self._async_get_chart(utility_account_id, period, "day", mode)
-            for mode in ("USAGE", "COST")
-        ]
-        return parse_interval_day(usage, cost, day)
+        return parse_interval_day(*await self._async_get_charts(
+            utility_account_id, f"year={day.year}&month={day.month}&day={day.day}", "day"), day)

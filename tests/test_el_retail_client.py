@@ -133,17 +133,22 @@ class TestToken:
 
 class TestEndpoints:
     async def test_usage_chart_asks_for_the_year_view_of_electricity(self, api, client):
+        portal = Portal()
+        portal.fill(date(2026, 12, 1), date(2026, 12, 3))
         api.stub_login()
-        api.queue("usage", payload=load("elr_usage_chart"))
+        for mode in ("USAGE", "COST"):
+            api.queue("usage", payload=portal.year_chart(2026, mode))
 
         months = await client.async_get_monthly_usage("5500001", 2026)
 
-        (request,) = api.sent("usage")
-        assert request.path == "/api/utility/5500001/usage-chart"
-        assert request.query == {
+        usage, cost = api.sent("usage")
+        assert usage.path == cost.path == "/api/utility/5500001/usage-chart"
+        assert usage.query == {
             "year": "2026", "productType": "POWER", "viewInterval": "year", "viewMode": "USAGE",
         }
+        assert cost.query == {**usage.query, "viewMode": "COST"}
         assert len(months) == 12
+        assert months[-1].cost_aud > 0
 
     async def test_a_month_is_asked_for_in_both_kwh_and_dollars(self, api, client):
         portal = Portal()

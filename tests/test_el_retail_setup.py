@@ -118,6 +118,19 @@ class TestSensors:
         assert state(hass, "latest_month_usage").attributes["month"] == "2026-10"
         assert state(hass, "last_read_date").state == "2026-11-26"
 
+    async def test_a_month_with_its_end_missing_is_not_full(
+        self, recorder_mock, enable_custom_integrations, hass: HomeAssistant, freezer
+    ):
+        """Readings stopped on 3 November and came back on 1 December."""
+        portal = Portal()
+        portal.fill(date(2026, 10, 1), date(2026, 11, 3))
+        portal.fill(date(2026, 12, 1), date(2026, 12, 14))
+        freezer.move_to("2026-12-16 10:00:00+11:00")
+        await setup_entry(hass, portal)
+
+        assert state(hass, "latest_month_usage").attributes["month"] == "2026-10"
+        assert state(hass, "last_read_date").state == "2026-12-14"
+
     async def test_early_january_shows_december(
         self, recorder_mock, enable_custom_integrations, hass: HomeAssistant, freezer
     ):

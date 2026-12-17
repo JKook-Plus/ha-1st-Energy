@@ -105,11 +105,15 @@ dashboard. Some things differ from the original portal:
 
 - **Readings can arrive weeks late.** The portal has been seen to stop for
   more than two weeks and then catch up in a day. Each poll compares the
-  portal's totals with what's stored, back to the start of last year, and
-  imports whatever is missing or has changed. **Meter data up to** shows how
-  far the readings go.
+  portal's usage, export and cost totals with what's stored, back to the
+  start of last year, and imports any day that is missing or has changed. A
+  change to the feed-in credit alone isn't noticed. **Meter data up to**
+  shows how far the portal's readings go.
 - **The first import is slower.** The portal gives detailed readings one day
   at a time, so history takes about half an hour for each year.
+- **A day the portal can't show in detail is skipped,** with a warning in the
+  log, and tried again at the next poll, then less and less often. One from
+  before last year is only tried again at the end of the first import.
 - **The daily supply charge isn't included** in the cost. The portal's usage
   figures leave it out, so a day costs less here than on the bill.
 - **There's no price sensor,** because the portal doesn't publish the plan's
@@ -256,7 +260,7 @@ An [EL Retail](#el-retail-accounts) account's device has:
 | **Next invoice amount** | The unpaid bill due soonest, in AUD |
 | **Next invoice due** | Its due date |
 | **Meter data up to** | The latest day with meter data, which can be weeks behind on this portal |
-| **Last full month's usage** | Electricity used in the latest month with readings to its last day, in kWh, with the `month` and the split by time-of-use band as attributes |
+| **Last full month's usage** | Electricity used in the latest month with a reading on its last day, in kWh, with the `month` and the split by time-of-use band as attributes |
 | **Last full month's feed-in** | Solar exported in that month, in kWh |
 | **NMI** | Under **Diagnostic** |
 
@@ -294,6 +298,10 @@ five failed attempts in a row. Recent days are still updated, and each
 retry continues from where the last one stopped; the repair clears itself
 once an attempt succeeds.
 
+**"1st Energy usage import keeps failing."** The same for an EL Retail
+account, where recent days may be missing too. The balance and bill sensors
+aren't affected.
+
 **History re-imports after an update.** Some updates fix how past data was
 stored and re-run the history import once to correct it, and changing the
 [Include GST](#options) option does the same. That's expected; the
@@ -302,8 +310,10 @@ dashboard keeps working while it runs.
 **Numbers stop updating.** Check the **Meter data up to** sensor: if it's
 yesterday, everything is current. On an EL Retail account an older date
 usually means the portal itself is behind; its own usage page will stop at
-the same day. Enable debug logging to see what the
-poll is doing:
+the same day. If that account's Energy dashboard stops before the sensor's
+date, the portal has a total for those days but the import couldn't read
+them in detail; the log says why. Enable debug logging to see what the poll
+is doing:
 
 ```yaml
 logger:
@@ -322,7 +332,9 @@ only reads from your account; it never changes anything.
 The password is sent to 1st Energy once each time Home Assistant starts.
 After that, the session is kept alive with the refresh token the login
 returns, which is held in memory only and never written to disk. The
-password is sent again only if 1st Energy refuses a refresh.
+password is sent again only if 1st Energy refuses a refresh. The EL Retail
+portal has no refresh token, so there the password is sent again each time
+its session runs out.
 
 If you capture HAR files while investigating the API yourself, they
 contain your password, live tokens, NMI and address in plain text. Keep
