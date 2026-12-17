@@ -1,0 +1,250 @@
+{
+  "title": "Monthly Usage",
+  "subTitle": "From 01/01/2027 to 16/12/2027",
+  "chartType": null,
+  "xAxis": {
+    "name": null,
+    "title": null,
+    "units": null
+  },
+  "yAxis": [
+    {
+      "minimum": 0,
+      "maximum": 2000,
+      "yAxisRight": false,
+      "name": null,
+      "title": "Consumption kWh",
+      "units": " kWh"
+    }
+  ],
+  "series": [
+    {
+      "name": "Peak",
+      "seriesType": "StackingColumn",
+      "stackId": "StackingColumn",
+      "color": "#0062ff",
+      "yAxisId": null,
+      "data": [
+        {
+          "category": "Jan 27",
+          "value": 0.0
+        },
+        {
+          "category": "Feb 27",
+          "value": 0.0
+        },
+        {
+          "category": "Mar 27",
+          "value": 0.0
+        },
+        {
+          "category": "Apr 27",
+          "value": 0.0
+        },
+        {
+          "category": "May 27",
+          "value": 0.0
+        },
+        {
+          "category": "Jun 27",
+          "value": 0.0
+        },
+        {
+          "category": "Jul 27",
+          "value": 0.0
+        },
+        {
+          "category": "Aug 27",
+          "value": 0.0
+        },
+        {
+          "category": "Sep 27",
+          "value": 0.0
+        },
+        {
+          "category": "Oct 27",
+          "value": 0.0
+        },
+        {
+          "category": "Nov 27",
+          "value": 0.0
+        },
+        {
+          "category": "Dec 27",
+          "value": 0.0
+        }
+      ]
+    },
+    {
+      "name": "Standard Feed-in Tariff",
+      "seriesType": "Column",
+      "stackId": null,
+      "color": "#3dd598",
+      "yAxisId": null,
+      "data": [
+        {
+          "category": "Jan 27",
+          "value": 0.0
+        },
+        {
+          "category": "Feb 27",
+          "value": 0.0
+        },
+        {
+          "category": "Mar 27",
+          "value": 0.0
+        },
+        {
+          "category": "Apr 27",
+          "value": 0.0
+        },
+        {
+          "category": "May 27",
+          "value": 0.0
+        },
+        {
+          "category": "Jun 27",
+          "value": 0.0
+        },
+        {
+          "category": "Jul 27",
+          "value": 0.0
+        },
+        {
+          "category": "Aug 27",
+          "value": 0.0
+        },
+        {
+          "category": "Sep 27",
+          "value": 0.0
+        },
+        {
+          "category": "Oct 27",
+          "value": 0.0
+        },
+        {
+          "category": "Nov 27",
+          "value": 0.0
+        },
+        {
+          "category": "Dec 27",
+          "value": 0.0
+        }
+      ]
+    },
+    {
+      "name": "Shoulder",
+      "seriesType": "StackingColumn",
+      "stackId": "StackingColumn",
+      "color": "#0062ff",
+      "yAxisId": null,
+      "data": [
+        {
+          "category": "Jan 27",
+          "value": 0.0
+        },
+        {
+          "category": "Feb 27",
+          "value": 0.0
+        },
+        {
+          "category": "Mar 27",
+          "value": 0.0
+        },
+        {
+          "category": "Apr 27",
+          "value": 0.0
+        },
+        {
+          "category": "May 27",
+          "value": 0.0
+        },
+        {
+          "category": "Jun 27",
+          "value": 0.0
+        },
+        {
+          "category": "Jul 27",
+          "value": 0.0
+        },
+        {
+          "category": "Aug 27",
+          "value": 0.0
+        },
+        {
+          "category": "Sep 27",
+          "value": 0.0
+        },
+        {
+          "category": "Oct 27",
+          "value": 0.0
+        },
+        {
+          "category": "Nov 27",
+          "value": 0.0
+        },
+        {
+          "category": "Dec 27",
+          "value": 0.0
+        }
+      ]
+    },
+    {
+      "name": "Off Peak",
+      "seriesType": "StackingColumn",
+      "stackId": "StackingColumn",
+      "color": "#0062ff",
+      "yAxisId": null,
+      "data": [
+        {
+          "category": "Jan 27",
+          "value": 0.0
+        },
+        {
+          "category": "Feb 27",
+          "value": 0.0
+        },
+        {
+          "category": "Mar 27",
+          "value": 0.0
+        },
+        {
+          "category": "Apr 27",
+          "value": 0.0
+        },
+        {
+          "category": "May 27",
+          "value": 0.0
+        },
+        {
+          "category": "Jun 27",
+          "value": 0.0
+        },
+        {
+          "category": "Jul 27",
+          "value": 0.0
+        },
+        {
+          "category": "Aug 27",
+          "value": 0.0
+        },
+        {
+          "category": "Sep 27",
+          "value": 0.0
+        },
+        {
+          "category": "Oct 27",
+          "value": 0.0
+        },
+        {
+          "category": "Nov 27",
+          "value": 0.0
+        },
+        {
+          "category": "Dec 27",
+          "value": 0.0
+        }
+      ]
+    }
+  ]
+}

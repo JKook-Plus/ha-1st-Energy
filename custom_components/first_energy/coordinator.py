@@ -58,8 +58,13 @@ class FirstEnergyData:
 
     @property
     def next_invoice(self) -> Invoice | None:
-        unpaid = [i for i in self.invoices if not i.is_paid and i.due_date]
-        return min(unpaid, key=lambda i: i.due_date or date.max) if unpaid else None
+        return next_unpaid(self.invoices)
+
+
+def next_unpaid(invoices: Sequence[Invoice]) -> Invoice | None:
+    """The unpaid invoice due soonest."""
+    unpaid = [i for i in invoices if not i.is_paid and i.due_date]
+    return min(unpaid, key=lambda i: i.due_date or date.max) if unpaid else None
 
 
 class FirstEnergyCoordinator(DataUpdateCoordinator[FirstEnergyData]):
@@ -329,15 +334,19 @@ class FirstEnergyCoordinator(DataUpdateCoordinator[FirstEnergyData]):
         self.hass.config_entries.async_update_entry(self.config_entry, data=data)
 
     async def _call[T](self, awaitable: Awaitable[T]) -> T:
-        """Translate client errors into the outcomes Home Assistant expects."""
-        try:
-            return await awaitable
-        except AuthenticationError as err:
-            # Only raised after a retry with freshly minted tokens also failed,
-            # so this really is the password rather than an expired session.
-            raise ConfigEntryAuthFailed(
-                "1st Energy rejected the stored credentials") from err
-        except ApiError as err:
-            raise UpdateFailed(f"1st Energy API returned HTTP {err.status}") from err
-        except FirstEnergyError as err:
-            raise UpdateFailed(str(err)) from err
+        return await async_call_api(awaitable)
+
+
+async def async_call_api[T](awaitable: Awaitable[T]) -> T:
+    """Translate client errors into the outcomes Home Assistant expects."""
+    try:
+        return await awaitable
+    except AuthenticationError as err:
+        # Only raised after a retry with freshly minted tokens also failed,
+        # so this really is the password rather than an expired session.
+        raise ConfigEntryAuthFailed(
+            "1st Energy rejected the stored credentials") from err
+    except ApiError as err:
+        raise UpdateFailed(f"1st Energy API returned HTTP {err.status}") from err
+    except FirstEnergyError as err:
+        raise UpdateFailed(str(err)) from err

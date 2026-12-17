@@ -3,10 +3,14 @@
     "step": {
       "user": {
         "title": "1st Energy",
-        "description": "Sign in with the email address and password you use for the 1st Energy customer portal.",
+        "description": "Sign in with the email address and password you use for the 1st Energy customer portal. Choose the portal you sign in at: accounts that came from Energy Locals Retail use their own.",
         "data": {
+          "portal": "Customer portal",
           "username": "Email address",
           "password": "Password"
+        },
+        "data_description": {
+          "portal": "EL Retail accounts show balance, bills and monthly usage. Their usage can't be added to the Energy dashboard yet."
         }
       },
       "account": {
@@ -26,7 +30,7 @@
     },
     "error": {
       "cannot_connect": "Could not reach 1st Energy. This usually clears on its own; if it persists, they may have changed their site.",
-      "invalid_auth": "That email address and password were rejected. Check them by signing in at myaccount.1stenergy.com.au.",
+      "invalid_auth": "That email address and password were rejected. Check them by signing in at the portal you chose.",
       "no_accounts": "That login has no electricity connection attached to it.",
       "unknown": "Something unexpected went wrong. Check the Home Assistant log for details."
     },
@@ -48,10 +52,21 @@
       }
     }
   },
+  "selector": {
+    "portal": {
+      "options": {
+        "original": "1st Energy (myaccount.1stenergy.com.au)",
+        "el_retail": "EL Retail (myaccount.elr.1stenergy.com.au)"
+      }
+    }
+  },
   "entity": {
     "sensor": {
       "balance": {
         "name": "Account balance"
+      },
+      "overdue_amount": {
+        "name": "Overdue amount"
       },
       "next_invoice_amount": {
         "name": "Next invoice amount"
@@ -61,6 +76,12 @@
       },
       "last_read_date": {
         "name": "Meter data up to"
+      },
+      "latest_month_usage": {
+        "name": "Latest month's usage"
+      },
+      "latest_month_feed_in": {
+        "name": "Latest month's feed-in"
       },
       "current_price": {
         "name": "Current price"

@@ -45,7 +45,9 @@ optical reader on the meter itself.
 
 - A 1st Energy **electricity** account you can sign in to at
   [myaccount.1stenergy.com.au](https://myaccount.1stenergy.com.au), with
-  usage data showing there.
+  usage data showing there. Accounts that came from Energy Locals Retail
+  sign in somewhere else and get less; see [EL Retail
+  accounts](#el-retail-accounts).
 - Home Assistant **2026.3 or newer**.
 - The recorder integration enabled, which it is by default.
 
@@ -77,9 +79,10 @@ directory and restart Home Assistant.
 Or by hand: **Settings → Devices & services → Add integration → 1st
 Energy.**
 
-Sign in with the email address and password you use at
-`myaccount.1stenergy.com.au`. If the login covers more than one electricity
-account you'll be asked which to add; repeat the process for the others.
+Choose the portal you sign in at, then enter the email address and
+password you use there. Most accounts use `myaccount.1stenergy.com.au`.
+If the login covers more than one electricity account you'll be asked
+which to add; repeat the process for the others.
 
 The history import then starts in the background. The last few days appear
 straight away; older history fills in a month at a time, oldest first, and
@@ -88,6 +91,25 @@ it picks up where it stopped.
 
 If 1st Energy ever rejects the saved password, Home Assistant raises a
 re-authentication prompt, and your history is kept.
+
+## EL Retail accounts
+
+Energy Locals Retail customers became 1st Energy customers but kept their
+own portal, [myaccount.elr.1stenergy.com.au](https://myaccount.elr.1stenergy.com.au).
+Their account numbers usually start with 9. That portal runs on a separate
+system with a different API, so pick **EL Retail** as the portal when you
+set up.
+
+EL Retail support is newer and more limited:
+
+- **No Energy dashboard yet.** Its API reports usage by month, not by hour
+  or day, so there's nothing to import as statistics. You get sensors
+  instead, listed [below](#sensors).
+- **Worked out from one customer's capture** of the portal, not from
+  long-term use. If a sensor looks wrong, [open an
+  issue](https://github.com/JKook-Plus/ha-1st-Energy/issues) with a debug
+  log.
+- There are no options; the GST option only affects imported costs.
 
 ## Options
 
@@ -195,6 +217,23 @@ cost comes from the statistics above, not from the current price.
 Consumption and cost are deliberately **not** sensors; see
 [How it works](#how-it-works).
 
+### EL Retail sensors
+
+An [EL Retail](#el-retail-accounts) account's device has:
+
+| Sensor | What it shows |
+|---|---|
+| **Account balance** | Current balance, in AUD |
+| **Overdue amount** | How much is overdue, in AUD; the `overdue_invoices` attribute counts the bills |
+| **Next invoice amount** | The unpaid bill due soonest, in AUD |
+| **Next invoice due** | Its due date |
+| **Latest month's usage** | Electricity used in the latest billed month, in kWh, with the `month` and the split by time-of-use band as attributes |
+| **Latest month's feed-in** | Solar exported in that month, in kWh |
+| **NMI** | Under **Diagnostic** |
+
+A month counts once it's billed, about ten days after it ends. Until then
+these show the month before.
+
 ## Limitations
 
 - **Electricity only.** Gas accounts have no connection this can read.
@@ -205,11 +244,16 @@ Consumption and cost are deliberately **not** sensors; see
   tested.
 - **Private API.** It can break without warning if 1st Energy change their
   portal.
+- **EL Retail accounts get monthly sensors only,** with nothing for the
+  Energy dashboard. See [EL Retail accounts](#el-retail-accounts).
 
 ## Troubleshooting
 
 **"That email address and password were rejected."** Check them by
-signing in at [myaccount.1stenergy.com.au](https://myaccount.1stenergy.com.au).
+signing in at [myaccount.1stenergy.com.au](https://myaccount.1stenergy.com.au),
+or [myaccount.elr.1stenergy.com.au](https://myaccount.elr.1stenergy.com.au)
+for an EL Retail account. If the login works at the EL Retail portal, set the
+integration up again with **EL Retail** chosen as the portal.
 
 **"Could not reach 1st Energy."** Usually temporary; wait a few minutes and
 retry. If it persists, 1st Energy may have changed their site.

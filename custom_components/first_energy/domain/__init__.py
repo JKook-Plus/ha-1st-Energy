@@ -11,14 +11,19 @@ them through Decimal would dress up precision that was already lost upstream.
 """
 
 from .account import Account, Invoice
+from .el_retail import ElrAccount, ElrFinancials, ElrService, MonthlyUsage
 from .meter import Meter, Register, ServicePoint
 from .tariff import Plan, Rate, TariffPeriod, TimeWindow, plan_on
 from .usage import UsageDay
 
 __all__ = [
     "Account",
+    "ElrAccount",
+    "ElrFinancials",
+    "ElrService",
     "Invoice",
     "Meter",
+    "MonthlyUsage",
     "Plan",
     "Rate",
     "Register",

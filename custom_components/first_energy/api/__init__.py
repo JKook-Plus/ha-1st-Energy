@@ -9,6 +9,7 @@ is what keeps the client independently testable and extractable later.
 """
 
 from .client import FirstEnergyClient
+from .el_retail import ElrClient
 from .exceptions import (
     ApiError,
     AuthenticationError,
@@ -19,6 +20,7 @@ from .parsers import ParseError
 __all__ = [
     "ApiError",
     "AuthenticationError",
+    "ElrClient",
     "FirstEnergyClient",
     "FirstEnergyError",
     "ParseError",

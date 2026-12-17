@@ -1,0 +1,38 @@
+[
+  {
+    "reference": "T1003",
+    "description": "Invoice - 202612/1000003",
+    "date": "2026-12-10T14:12:16.143",
+    "debitAmount": 212.34,
+    "creditAmount": null,
+    "hasDownload": true,
+    "dueDate": "2026-12-24T00:00:00",
+    "amountDue": 212.34,
+    "overdueByDays": null,
+    "status": null
+  },
+  {
+    "reference": "T1002",
+    "description": "Payment - Direct Debit",
+    "date": "2026-11-23T00:00:00",
+    "debitAmount": null,
+    "creditAmount": -198.76,
+    "hasDownload": false,
+    "dueDate": null,
+    "amountDue": null,
+    "overdueByDays": null,
+    "status": null
+  },
+  {
+    "reference": "T1001",
+    "description": "Invoice - 202611/1000002",
+    "date": "2026-11-09T11:57:11.203",
+    "debitAmount": 198.76,
+    "creditAmount": null,
+    "hasDownload": true,
+    "dueDate": "2026-11-23T00:00:00",
+    "amountDue": 0.0,
+    "overdueByDays": null,
+    "status": "Paid"
+  }
+]

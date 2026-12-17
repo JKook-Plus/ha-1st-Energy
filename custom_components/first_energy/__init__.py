@@ -22,18 +22,31 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import ApiError, AuthenticationError, FirstEnergyClient, FirstEnergyError
-from .const import CONF_ACCOUNT_ID, CONF_BACKFILL_CURSOR, CONF_BACKFILL_DONE, CURRENCY, DOMAIN
+from .api import ApiError, AuthenticationError, ElrClient, FirstEnergyClient, FirstEnergyError
+from .const import (
+    CONF_ACCOUNT_ID,
+    CONF_BACKFILL_CURSOR,
+    CONF_BACKFILL_DONE,
+    CONF_PORTAL,
+    CURRENCY,
+    DOMAIN,
+    PORTAL_EL_RETAIL,
+    PORTAL_ORIGINAL,
+)
 from .coordinator import FirstEnergyCoordinator
+from .el_retail_coordinator import ElrCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [Platform.SENSOR]
 
-type FirstEnergyConfigEntry = ConfigEntry[FirstEnergyCoordinator]
+type FirstEnergyConfigEntry = ConfigEntry[FirstEnergyCoordinator | ElrCoordinator]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: FirstEnergyConfigEntry) -> bool:
+    if entry.data.get(CONF_PORTAL, PORTAL_ORIGINAL) == PORTAL_EL_RETAIL:
+        return await _async_setup_el_retail(hass, entry)
+
     client = FirstEnergyClient(
         async_get_clientsession(hass),
         entry.data[CONF_USERNAME],
@@ -56,6 +69,35 @@ async def async_setup_entry(hass: HomeAssistant, entry: FirstEnergyConfigEntry) 
             f"Account {account_id} is no longer visible on this login")
 
     coordinator = FirstEnergyCoordinator(hass, entry, client, account)
+    await coordinator.async_config_entry_first_refresh()
+
+    entry.runtime_data = coordinator
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    return True
+
+
+async def _async_setup_el_retail(hass: HomeAssistant, entry: FirstEnergyConfigEntry) -> bool:
+    """Set up an account on the EL Retail platform."""
+    client = ElrClient(
+        async_get_clientsession(hass),
+        entry.data[CONF_USERNAME],
+        entry.data[CONF_PASSWORD],
+    )
+    try:
+        accounts = await client.async_get_elr_accounts()
+    except AuthenticationError as err:
+        from homeassistant.exceptions import ConfigEntryAuthFailed
+
+        raise ConfigEntryAuthFailed("1st Energy rejected the stored credentials") from err
+    except (ApiError, FirstEnergyError) as err:
+        raise ConfigEntryNotReady(f"Cannot reach 1st Energy: {err}") from err
+
+    number = entry.data[CONF_ACCOUNT_ID]
+    account = next((a for a in accounts if a.account_number == number), None)
+    if account is None:
+        raise ConfigEntryNotReady(f"Account {number} is no longer visible on this login")
+
+    coordinator = ElrCoordinator(hass, entry, client, account)
     await coordinator.async_config_entry_first_refresh()
 
     entry.runtime_data = coordinator

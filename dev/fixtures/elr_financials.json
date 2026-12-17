@@ -1,0 +1,14 @@
+{
+  "totalBalance": 212.34,
+  "overdueAmount": 0.0,
+  "minPaymentAmount": 10.0,
+  "maxPaymentAmount": 500.0,
+  "accountClosed": false,
+  "noOfOverdueInvoices": 0,
+  "noOfUpcomingInvoices": 1,
+  "nextInvoiceTimeline": {
+    "isInvoicePaid": false,
+    "startDate": "2026-12-10T00:00:00",
+    "endDate": "2026-12-24T00:00:00"
+  }
+}
