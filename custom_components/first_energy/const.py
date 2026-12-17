@@ -40,6 +40,13 @@ GST_MULTIPLIER: Final = Decimal("1.1")
 # while four requests a day stays gentle on an undocumented endpoint.
 UPDATE_INTERVAL: Final = timedelta(hours=6)
 
+# A poll that fails is tried again this much later, then twice as long after
+# each further failure in a row, up to UPDATE_INTERVAL. Most outages are
+# short, and waiting the full six hours left the balance and the meter data
+# stale for a fault that lasted minutes. Doubling keeps a long outage to
+# five more requests than plain six-hourly polling.
+RETRY_INTERVAL: Final = timedelta(minutes=15)
+
 # Days re-requested on every poll, ending yesterday, inclusive. Statistics
 # writes are idempotent on timestamp, so overlapping repeatedly is free and
 # repairs any gap left by a failed poll or an HA outage without special-case

@@ -29,6 +29,7 @@ from .const import (
     DOMAIN,
     GST_MULTIPLIER,
     MAX_BACKFILL_DAYS,
+    RETRY_INTERVAL,
     ROLLING_WINDOW_DAYS,
     UPDATE_INTERVAL,
 )
@@ -46,11 +47,14 @@ _LOGGER = logging.getLogger(__name__)
 
 @dataclass(slots=True)
 class FirstEnergyData:
-    """What the sensors read. Statistics go to the recorder, not here."""
+    """What the sensors read. Statistics go to the recorder, not here.
+
+    The plans are not here: they outlive a failed poll, so the coordinator
+    holds them itself. See `FirstEnergyCoordinator.plans`.
+    """
 
     account: Account
     service_point: ServicePoint
-    plans: tuple[Plan, ...] = ()
     balance: Decimal | None = None
     invoices: tuple[Invoice, ...] = ()
     last_read_date: date | None = None
@@ -89,8 +93,9 @@ class FirstEnergyCoordinator(DataUpdateCoordinator[FirstEnergyData]):
         self.client = client
         self.account = account
         self._service_point: ServicePoint | None = None
-        # Refreshed on every poll, and read by imports for the supply charge.
         self._plans: tuple[Plan, ...] = ()
+        # How long to wait after the next failed poll. See RETRY_INTERVAL.
+        self._retry_interval = RETRY_INTERVAL
         self._backfill_task: asyncio.Task[None] | None = None
         self._backfill_failures = 0
         self._backfill_polls_to_skip = 0
@@ -99,6 +104,25 @@ class FirstEnergyCoordinator(DataUpdateCoordinator[FirstEnergyData]):
         # from. Interleaved, one would read a total the other is about to
         # rewrite.
         self._import_lock = asyncio.Lock()
+
+    @property
+    def plans(self) -> tuple[Plan, ...]:
+        """The plans as last fetched, kept through polls that fail.
+
+        The tariff sensors work out the price from these and the clock, and
+        imports read the supply charge from them. Neither needs 1st Energy
+        to be reachable, only to have answered once.
+
+        There is no age limit. A plan carries its own dates, and nothing is
+        priced from it after it ends. Within them it is what 1st Energy last
+        said, which is almost always still right, since rates change rarely
+        and with notice. A limit would only swap that price for no price,
+        and no price is worse for anything costing energy by it: Home
+        Assistant's energy cost sensors charge the whole gap at the price in
+        force when it returns. The plans are held in memory only, so a reload
+        or restart fetches them again.
+        """
+        return self._plans
 
     @property
     def include_gst(self) -> bool:
@@ -130,9 +154,25 @@ class FirstEnergyCoordinator(DataUpdateCoordinator[FirstEnergyData]):
         )
 
     async def _async_update_data(self) -> FirstEnergyData:
+        try:
+            data = await self._async_poll()
+        except UpdateFailed:
+            # Polls are far apart, so try again sooner, backing off while
+            # the outage lasts. An auth failure is not retried at all: Home
+            # Assistant stops polling until the password is entered again.
+            self.update_interval = self._retry_interval
+            self._retry_interval = min(self._retry_interval * 2, UPDATE_INTERVAL)
+            raise
+        self.update_interval = UPDATE_INTERVAL
+        self._retry_interval = RETRY_INTERVAL
+        return data
+
+    async def _async_poll(self) -> FirstEnergyData:
         service_point = self._service_point
         assert service_point is not None  # _async_setup guarantees this
 
+        # Fetched first and kept even if a later request fails, so the
+        # tariff sensors get a new plan as soon as 1st Energy publishes it.
         self._plans = await self._call(self.client.async_get_plans(self.account.account_id))
         balance = await self._call(self.client.async_get_balance(self.account.account_id))
         invoices = await self._call(self.client.async_get_invoices(self.account.account_id))
@@ -158,7 +198,6 @@ class FirstEnergyCoordinator(DataUpdateCoordinator[FirstEnergyData]):
         return FirstEnergyData(
             account=self.account,
             service_point=service_point,
-            plans=self._plans,
             balance=balance,
             invoices=invoices,
             last_read_date=days[-1].read_date if days else None,
