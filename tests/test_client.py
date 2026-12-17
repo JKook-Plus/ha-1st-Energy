@@ -13,11 +13,15 @@ from itertools import pairwise
 import aiohttp
 import pytest
 from conftest import load
-from fake_api import APP_HEADERS, EDGE_HEADERS, UNAUTHORIZED, FakeApi, jwt
+from fake_api import APP_HEADERS, EDGE_HEADERS, UNAUTHORIZED, FakeApi, jwt, unreachable_url
 
 from custom_components.first_energy.api.auth import decode_jwt_expiry
 from custom_components.first_energy.api.client import FirstEnergyClient
-from custom_components.first_energy.api.exceptions import ApiError, AuthenticationError
+from custom_components.first_energy.api.exceptions import (
+    ApiError,
+    AuthenticationError,
+    FirstEnergyError,
+)
 
 EMPTY_USAGE = {"data": {"reads": []}, "meta": {"totalRecords": 0}}
 
@@ -156,6 +160,32 @@ class TestUnauthorizedRetry:
             await client.async_get_accounts()
         assert excinfo.value.status == 503
         assert not isinstance(excinfo.value, AuthenticationError)
+
+
+class TestNetworkErrors:
+    """Everything the client raises is a FirstEnergyError, signing in included.
+
+    Signing in reaches the portal as well as the API. Its connection errors
+    used to escape as aiohttp's own, as on 16/12/2026, when the portal
+    served the wrong certificate.
+    """
+
+    @pytest.fixture
+    async def unreachable_portal(self, api):
+        async with aiohttp.ClientSession() as session:
+            yield FirstEnergyClient(
+                session, "user@example.com", "hunter2",
+                api_base=api.base_url, portal_base=unreachable_url(),
+            )
+
+    async def test_a_request_that_cannot_sign_in(self, api, unreachable_portal):
+        with pytest.raises(FirstEnergyError, match="sign-in failed"):
+            await unreachable_portal.async_get_accounts()
+        assert api.count("accounts") == 0
+
+    async def test_checking_the_password_when_it_cannot_sign_in(self, unreachable_portal):
+        with pytest.raises(FirstEnergyError, match="sign-in failed"):
+            await unreachable_portal.async_validate_credentials()
 
 
 class TestEndpoints:

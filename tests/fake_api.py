@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import json
+import socket
 from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -39,6 +40,14 @@ def jwt(expires_in: timedelta = timedelta(hours=1), **claims: Any) -> str:
     body = json.dumps({"exp": exp, **claims}).encode()
     payload = base64.urlsafe_b64encode(body).decode().rstrip("=")
     return f"header.{payload}.signature"
+
+
+def unreachable_url() -> str:
+    """A loopback address nothing is listening on, so connecting fails."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    return f"http://127.0.0.1:{port}"
 
 
 class RecordedRequest:

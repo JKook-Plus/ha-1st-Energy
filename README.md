@@ -37,9 +37,10 @@ where this integration started.
   and how far the meter data currently reaches.
 
 1st Energy's meter data runs about a day behind. This polls **every 6
-hours**, so yesterday's usage turns up soon after it is published. It is
-not, and cannot be, a live power meter: for that you want a pulse or
-optical reader on the meter itself.
+hours**, so yesterday's usage turns up soon after it is published. A poll
+that fails is tried again after 15 minutes, then 30, then an hour, doubling
+back up to 6 hours while the outage lasts. It is not, and cannot be, a live
+power meter: for that you want a pulse or optical reader on the meter itself.
 
 ## Requirements
 
@@ -191,6 +192,11 @@ The price and period follow the plan's time-of-use windows in the meter's
 local time, and change on the minute the window does. They are for
 automations, such as running an appliance off-peak; the Energy dashboard's
 cost comes from the statistics above, not from the current price.
+
+The price, period and plan end are worked out from the plan last fetched
+and the clock, so they keep going, and keep changing on time, while 1st
+Energy can't be reached. So do the diagnostic sensors, which never change
+after setup. The account sensors show unavailable until a poll works again.
 
 Consumption and cost are deliberately **not** sensors; see
 [How it works](#how-it-works).
