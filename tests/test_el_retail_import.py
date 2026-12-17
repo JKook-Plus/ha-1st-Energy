@@ -375,6 +375,18 @@ class TestOneBadDay:
         assert entry.data[CONF_BACKFILL_DONE] is True
         assert set(portal.usage) - await stored_days(hass) == bad
 
+    async def test_after_a_restart_is_not_taken_for_an_outage(
+        self, recorder_mock, enable_custom_integrations, hass: HomeAssistant, freezer, portal
+    ):
+        """No day has been read since, but the ones stored once could be."""
+        entry = await start(hass, portal)
+        new = LAST + timedelta(days=1)
+        portal.fill(new, new)
+        portal.empty_days.add(new)
+        await restart(hass, entry, portal)
+        assert entry.runtime_data._backfill_failures == 0
+        assert set(portal.usage) - await stored_days(hass) == {new}
+
     async def test_a_day_without_intervals_keeps_the_hours_stored(
         self, recorder_mock, enable_custom_integrations, hass: HomeAssistant, freezer, portal
     ):
