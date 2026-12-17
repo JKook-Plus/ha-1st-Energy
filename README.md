@@ -21,7 +21,7 @@ where this integration started.
 
 ![Australia only](https://img.shields.io/badge/region-Australia-blue)
 ![Electricity](https://img.shields.io/badge/fuel-electricity-yellow)
-![hacs](https://img.shields.io/badge/HACS-custom%20repository-orange)
+![marketplace](https://img.shields.io/badge/Marketplace-custom%20repository-orange)
 
 ## What you get
 
@@ -53,19 +53,19 @@ optical reader on the meter itself.
 
 ## Install
 
-### HACS
+### Marketplace
 
-1. Install [HACS](https://hacs.xyz/docs/use/download/download/) if you haven't already.
-2. [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=JKook-Plus&repository=ha-1st-Energy&category=integration)
-3. Press **Download**.
-4. Restart Home Assistant.
+1. [![Open your Home Assistant instance and open a repository inside the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=JKook-Plus&repository=ha-1st-Energy&category=integration)
+2. Press **Install**.
+3. Restart Home Assistant.
 
-That button adds this repository to HACS for you. If it doesn't work (the
-My Home Assistant links need to be [set up
-once](https://my.home-assistant.io/) per instance), do it by hand instead:
-**HACS → ⋮ → Custom repositories**, add
-`https://github.com/JKook-Plus/ha-1st-Energy` with category
-**Integration**, then install **1st Energy** and restart.
+That button adds this repository to the Marketplace for you. Adding a
+repository needs a GitHub connection, and the Marketplace asks you to
+connect one if you haven't. If the button doesn't work (the My Home
+Assistant links need to be [set up once](https://my.home-assistant.io/)
+per instance), do it by hand instead: **Settings → Marketplace → ⋮ →
+Custom repositories**, add `https://github.com/JKook-Plus/ha-1st-Energy`
+with the type **Integration**, then install **1st Energy** and restart.
 
 ### Manual
 
