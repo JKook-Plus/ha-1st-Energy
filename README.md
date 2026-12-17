@@ -47,8 +47,7 @@ power meter: for that you want a pulse or optical reader on the meter itself.
 - A 1st Energy **electricity** account you can sign in to at
   [myaccount.1stenergy.com.au](https://myaccount.1stenergy.com.au), with
   usage data showing there. Accounts that came from Energy Locals Retail
-  sign in somewhere else and get less; see [EL Retail
-  accounts](#el-retail-accounts).
+  sign in somewhere else; see [EL Retail accounts](#el-retail-accounts).
 - Home Assistant **2026.3 or newer**.
 - The recorder integration enabled, which it is by default.
 
@@ -101,16 +100,26 @@ Their account numbers usually start with 9. That portal runs on a separate
 system with a different API, so pick **EL Retail** as the portal when you
 set up.
 
-EL Retail support is newer and more limited:
+Hourly usage, cost, solar export and feed-in credit all go to the Energy
+dashboard. Some things differ from the original portal:
 
-- **No Energy dashboard yet.** Its API reports usage by month, not by hour
-  or day, so there's nothing to import as statistics. You get sensors
-  instead, listed [below](#sensors).
-- **Worked out from one customer's capture** of the portal, not from
-  long-term use. If a sensor looks wrong, [open an
-  issue](https://github.com/JKook-Plus/ha-1st-Energy/issues) with a debug
-  log.
-- There are no options; the GST option only affects imported costs.
+- **Readings can arrive weeks late.** The portal has been seen to stop for
+  more than two weeks and then catch up in a day. Each poll compares the
+  portal's totals with what's stored, back to the start of last year, and
+  imports whatever is missing or has changed. **Meter data up to** shows how
+  far the readings go.
+- **The first import is slower.** The portal gives detailed readings one day
+  at a time, so history takes about half an hour for each year.
+- **The daily supply charge isn't included** in the cost. The portal's usage
+  figures leave it out, so a day costs less here than on the bill.
+- **There's no price sensor,** because the portal doesn't publish the plan's
+  rates.
+- **Hours follow Home Assistant's time zone.** The portal doesn't say which
+  zone its times are in. If usage looks an hour out during daylight saving,
+  please [open an issue](https://github.com/JKook-Plus/ha-1st-Energy/issues).
+- **Built from one customer's captures** of the portal, not from long-term
+  use. If something looks wrong, open an issue with a debug log, but check
+  the log for your account number and NMI first.
 
 ## Options
 
@@ -118,7 +127,7 @@ EL Retail support is newer and more limited:
 
 | Option | What it does |
 |---|---|
-| **Include GST** | Adds 10% GST to every cost statistic and to the **Current price** sensor. Off by default. |
+| **Include GST** | Adds 10% GST to every cost statistic and to the **Current price** sensor. Off by default. Feed-in credit never has GST, so it doesn't change. |
 
 1st Energy's API prices everything excluding GST, as the Consumer Data
 Right standard requires, while the bill includes it. Turn this on for costs
@@ -128,7 +137,8 @@ billed amounts, which already include GST, so they don't change.
 
 Changing it runs the history import again from the start, so past days are
 rewritten on the new basis rather than left mixed. That takes a few
-minutes; the Energy dashboard keeps working meanwhile.
+minutes, or about half an hour for each year of an EL Retail account; the
+Energy dashboard keeps working meanwhile.
 
 ## Add it to the Energy dashboard
 
@@ -136,16 +146,20 @@ Nothing appears automatically; you have to point the dashboard at the
 statistics once. The recent days are written within a minute of setup, so
 if the dropdowns are empty, give it a moment and reload.
 
-Go to **Settings → Dashboards → Energy → Grid consumption → Add
-consumption**, and in the *Configure grid connection* dialog:
+Go to **Settings → Dashboards → Energy → Electricity grid → Add grid
+connection**, and in the *Configure grid connection* dialog:
 
 | Field | Set it to |
 |---|---|
 | **Energy imported from grid** | `1st Energy <NMI> energy` |
-| **Energy exported to grid** | *leave empty*: solar export isn't imported |
+| **Energy exported to grid** | `1st Energy <NMI> solar export` for an [EL Retail](#el-retail-accounts) account with solar; otherwise *leave empty* |
 | **Cost tracking** | **Use an entity tracking the total costs** |
 | **Entity with the total costs** | `1st Energy <NMI> cost` |
 | **Type of power measurement** | **No power sensor** |
+
+With solar export set, also set **Export compensation** to **Use an entity
+tracking the total compensation**, and choose `1st Energy <NMI> feed-in
+credit`.
 
 Then **Save**.
 
@@ -165,7 +179,8 @@ left out. Statistics are named `first_energy:energy_<nmi>` and
 
 The cost is the usage charge for each hour plus the plan's **daily supply
 charge**, spread evenly over the day's hours, so a day's cost matches what
-it adds to the bill. It is **exclusive of GST** unless you turn on
+it adds to the bill. (An EL Retail account's cost is the usage charge only.)
+It is **exclusive of GST** unless you turn on
 [Include GST](#options), and always before any pay-on-time discount.
 Days outside every plan the account reports get no supply charge.
 
@@ -181,6 +196,13 @@ To see the split on the Energy dashboard, add one grid consumption entry
 per band, each with its band's energy and cost, **instead of** the total.
 Don't add both: the dashboard sums its grid entries, so the bands on top of
 the total would count everything twice.
+
+### Solar export
+
+EL Retail accounts with solar also get `first_energy:return_<nmi>`, the
+energy sent to the grid, and `first_energy:compensation_<nmi>`, what the
+feed-in tariff pays for it. If the tariff changes through the day, each hour
+is credited at its own rate.
 
 ### If it isn't in the dropdown
 
@@ -233,25 +255,24 @@ An [EL Retail](#el-retail-accounts) account's device has:
 | **Overdue amount** | How much is overdue, in AUD; the `overdue_invoices` attribute counts the bills |
 | **Next invoice amount** | The unpaid bill due soonest, in AUD |
 | **Next invoice due** | Its due date |
-| **Latest month's usage** | Electricity used in the latest billed month, in kWh, with the `month` and the split by time-of-use band as attributes |
-| **Latest month's feed-in** | Solar exported in that month, in kWh |
+| **Meter data up to** | The latest day with meter data, which can be weeks behind on this portal |
+| **Last full month's usage** | Electricity used in the latest month with readings to its last day, in kWh, with the `month` and the split by time-of-use band as attributes |
+| **Last full month's feed-in** | Solar exported in that month, in kWh |
 | **NMI** | Under **Diagnostic** |
-
-A month counts once it's billed, about ten days after it ends. Until then
-these show the month before.
 
 ## Limitations
 
 - **Electricity only.** Gas accounts have no connection this can read.
 - **A day behind.** Today's usage won't appear; yesterday's generally will.
+  EL Retail accounts can be weeks behind.
 - **One connection per account.** An account with more than one
   electricity connection imports only the first, and logs a warning.
-- **Solar export is not imported,** and meters with solar haven't been
-  tested.
+- **Solar export is only imported for EL Retail accounts.** On the original
+  portal it isn't, and meters with solar haven't been tested.
 - **Private API.** It can break without warning if 1st Energy change their
   portal.
-- **EL Retail accounts get monthly sensors only,** with nothing for the
-  Energy dashboard. See [EL Retail accounts](#el-retail-accounts).
+- **EL Retail costs leave out the daily supply charge.** See [EL Retail
+  accounts](#el-retail-accounts).
 
 ## Troubleshooting
 
@@ -279,7 +300,9 @@ stored and re-run the history import once to correct it, and changing the
 dashboard keeps working while it runs.
 
 **Numbers stop updating.** Check the **Meter data up to** sensor: if it's
-yesterday, everything is current. Enable debug logging to see what the
+yesterday, everything is current. On an EL Retail account an older date
+usually means the portal itself is behind; its own usage page will stop at
+the same day. Enable debug logging to see what the
 poll is doing:
 
 ```yaml

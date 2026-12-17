@@ -8,31 +8,17 @@ from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Any
 from zoneinfo import ZoneInfo
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers.start import async_at_started
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import ApiError, AuthenticationError, FirstEnergyClient, FirstEnergyError
-from .const import (
-    BACKFILL_FAILURES_BEFORE_ISSUE,
-    BACKFILL_MAX_SKIPPED_POLLS,
-    CONF_BACKFILL_CURSOR,
-    CONF_BACKFILL_DONE,
-    CONF_INCLUDE_GST,
-    DOMAIN,
-    GST_MULTIPLIER,
-    MAX_BACKFILL_DAYS,
-    RETRY_INTERVAL,
-    ROLLING_WINDOW_DAYS,
-    UPDATE_INTERVAL,
-)
+from .api import FirstEnergyClient
+from .base_coordinator import PortalCoordinator, async_call_api, next_unpaid
+from .const import DOMAIN, GST_MULTIPLIER, MAX_BACKFILL_DAYS, ROLLING_WINDOW_DAYS
 from .domain import Account, Invoice, Plan, ServicePoint, UsageDay, plan_on
 from .services.statistics import (
     add_daily_charge,
@@ -65,16 +51,8 @@ class FirstEnergyData:
         return next_unpaid(self.invoices)
 
 
-def next_unpaid(invoices: Sequence[Invoice]) -> Invoice | None:
-    """The unpaid invoice due soonest."""
-    unpaid = [i for i in invoices if not i.is_paid and i.due_date]
-    return min(unpaid, key=lambda i: i.due_date or date.max) if unpaid else None
-
-
-class FirstEnergyCoordinator(DataUpdateCoordinator[FirstEnergyData]):
+class FirstEnergyCoordinator(PortalCoordinator[FirstEnergyData]):
     """Polls a rolling window and keeps the Energy dashboard fed."""
-
-    config_entry: ConfigEntry
 
     def __init__(
         self,
@@ -83,22 +61,12 @@ class FirstEnergyCoordinator(DataUpdateCoordinator[FirstEnergyData]):
         client: FirstEnergyClient,
         account: Account,
     ) -> None:
-        super().__init__(
-            hass,
-            _LOGGER,
-            name=f"{DOMAIN} {account.account_number}",
-            update_interval=UPDATE_INTERVAL,
-            config_entry=entry,
-        )
+        super().__init__(hass, entry, f"{DOMAIN} {account.account_number}")
         self.client = client
         self.account = account
         self._service_point: ServicePoint | None = None
         self._plans: tuple[Plan, ...] = ()
-        # How long to wait after the next failed poll. See RETRY_INTERVAL.
-        self._retry_interval = RETRY_INTERVAL
         self._backfill_task: asyncio.Task[None] | None = None
-        self._backfill_failures = 0
-        self._backfill_polls_to_skip = 0
         # The rolling poll and the background backfill both write the same
         # statistics, and each write reads the stored total it continues
         # from. Interleaved, one would read a total the other is about to
@@ -124,11 +92,6 @@ class FirstEnergyCoordinator(DataUpdateCoordinator[FirstEnergyData]):
         """
         return self._plans
 
-    @property
-    def include_gst(self) -> bool:
-        """Whether costs and prices are stored and shown with GST added."""
-        return bool(self.config_entry.options.get(CONF_INCLUDE_GST, False))
-
     async def _async_setup(self) -> None:
         """One-off discovery, run before the first refresh."""
         if not self.account.service_point_ids:
@@ -152,20 +115,6 @@ class FirstEnergyCoordinator(DataUpdateCoordinator[FirstEnergyData]):
             self._service_point.jurisdiction_code,
             self._service_point.timezone_name,
         )
-
-    async def _async_update_data(self) -> FirstEnergyData:
-        try:
-            data = await self._async_poll()
-        except UpdateFailed:
-            # Polls are far apart, so try again sooner, backing off while
-            # the outage lasts. An auth failure is not retried at all: Home
-            # Assistant stops polling until the password is entered again.
-            self.update_interval = self._retry_interval
-            self._retry_interval = min(self._retry_interval * 2, UPDATE_INTERVAL)
-            raise
-        self.update_interval = UPDATE_INTERVAL
-        self._retry_interval = RETRY_INTERVAL
-        return data
 
     async def _async_poll(self) -> FirstEnergyData:
         service_point = self._service_point
@@ -265,12 +214,9 @@ class FirstEnergyCoordinator(DataUpdateCoordinator[FirstEnergyData]):
 
     def _maybe_start_backfill(self, service_point: ServicePoint) -> None:
         """Start the history backfill unless it is done, running or backing off."""
-        if self.config_entry.data.get(CONF_BACKFILL_DONE):
-            return
         if self._backfill_task is not None and not self._backfill_task.done():
             return
-        if self._backfill_polls_to_skip > 0:
-            self._backfill_polls_to_skip -= 1
+        if not self._backfill_due():
             return
         self._backfill_task = self.config_entry.async_create_background_task(
             self.hass, self._async_backfill(service_point), f"{DOMAIN}_backfill"
@@ -283,109 +229,28 @@ class FirstEnergyCoordinator(DataUpdateCoordinator[FirstEnergyData]):
         return max(created, floor) if created else floor
 
     async def _async_backfill(self, service_point: ServicePoint) -> None:
-        """Walk history oldest first, once, in the background.
+        """Import the history once, in the background. See `_async_run_backfill`."""
+        await self._async_run_backfill(
+            service_point.nmi, lambda: self._async_walk_history(service_point))
 
-        Deliberately not part of `_async_update_data`. A full history walk is
-        many sequential requests against a rate-limit-shy endpoint; running it
-        inside the update would block setup past Home Assistant's timeout and
-        leave the integration looking broken while it worked perfectly.
-
-        Each chunk is written as it arrives and the next unfetched day is
-        saved, so a failure keeps what was already imported and the next
-        attempt resumes where this one stopped.
-        """
+    async def _async_walk_history(self, service_point: ServicePoint) -> int:
+        """Import history oldest first, each chunk as it arrives."""
         newest = dt_util.now().date() - timedelta(days=1)
         oldest = self._history_start(newest)
-        if cursor := self.config_entry.data.get(CONF_BACKFILL_CURSOR):
-            oldest = max(oldest, date.fromisoformat(cursor))
+        if cursor := self._backfill_cursor:
+            oldest = max(oldest, cursor)
         _LOGGER.info(
             "Backfilling history for NMI %s from %s", service_point.nmi, oldest
         )
 
         hours = 0
-        try:
-            async for _, window_end, days in self.client.async_iter_usage_range(
-                service_point.service_point_id, oldest, newest
-            ):
-                async with self._import_lock:
-                    hours += await self._async_import(service_point, days)
-                self._update_entry_data(
-                    {CONF_BACKFILL_CURSOR: (window_end + timedelta(days=1)).isoformat()}
-                )
-        except asyncio.CancelledError:
-            raise
-        except AuthenticationError:
-            # Nothing here can raise into the coordinator's own error
-            # handling, so the re-auth flow has to be started directly.
-            _LOGGER.warning("Backfill for %s needs the password again", service_point.nmi)
-            self.config_entry.async_start_reauth(self.hass)
-            return
-        except Exception as err:  # any failure is retried on a later poll
-            self._backfill_failed(service_point, err)
-            return
-
-        self._backfill_failures = 0
-        ir.async_delete_issue(self.hass, DOMAIN, self._backfill_issue_id)
-        self._update_entry_data({CONF_BACKFILL_DONE: True}, remove=(CONF_BACKFILL_CURSOR,))
-        _LOGGER.info(
-            "Backfill complete for NMI %s: %d hourly buckets", service_point.nmi, hours
-        )
-
-    @property
-    def _backfill_issue_id(self) -> str:
-        return f"backfill_failing_{self.config_entry.entry_id}"
-
-    def _backfill_failed(self, service_point: ServicePoint, err: Exception) -> None:
-        """Back off, and tell the user once it is clearly not going away.
-
-        Not fatal: the rolling window keeps the recent days current, and the
-        next attempt resumes from the saved cursor rather than the start.
-        """
-        self._backfill_failures += 1
-        self._backfill_polls_to_skip = min(
-            2 ** (self._backfill_failures - 1), BACKFILL_MAX_SKIPPED_POLLS
-        )
-        _LOGGER.warning(
-            "Backfill for %s did not complete (attempt %d), retrying in %d polls: %s",
-            service_point.nmi, self._backfill_failures, self._backfill_polls_to_skip + 1, err,
-        )
-        if self._backfill_failures >= BACKFILL_FAILURES_BEFORE_ISSUE:
-            ir.async_create_issue(
-                self.hass,
-                DOMAIN,
-                self._backfill_issue_id,
-                is_fixable=False,
-                severity=ir.IssueSeverity.WARNING,
-                translation_key="backfill_failing",
-                translation_placeholders={
-                    "nmi": service_point.nmi,
-                    "attempts": str(self._backfill_failures),
-                    "error": str(err) or type(err).__name__,
-                },
-            )
-
-    def _update_entry_data(
-        self, values: dict[str, Any], *, remove: tuple[str, ...] = ()
-    ) -> None:
-        data = {**self.config_entry.data, **values}
-        for key in remove:
-            data.pop(key, None)
-        self.hass.config_entries.async_update_entry(self.config_entry, data=data)
+        async for _, window_end, days in self.client.async_iter_usage_range(
+            service_point.service_point_id, oldest, newest
+        ):
+            async with self._import_lock:
+                hours += await self._async_import(service_point, days)
+            self._save_backfill_cursor(window_end)
+        return hours
 
     async def _call[T](self, awaitable: Awaitable[T]) -> T:
         return await async_call_api(awaitable)
-
-
-async def async_call_api[T](awaitable: Awaitable[T]) -> T:
-    """Translate client errors into the outcomes Home Assistant expects."""
-    try:
-        return await awaitable
-    except AuthenticationError as err:
-        # Only raised after a retry with freshly minted tokens also failed,
-        # so this really is the password rather than an expired session.
-        raise ConfigEntryAuthFailed(
-            "1st Energy rejected the stored credentials") from err
-    except ApiError as err:
-        raise UpdateFailed(f"1st Energy API returned HTTP {err.status}") from err
-    except FirstEnergyError as err:
-        raise UpdateFailed(str(err)) from err

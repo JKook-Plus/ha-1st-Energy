@@ -7,7 +7,7 @@ parsing all execute. Only the far end is fake.
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import aiohttp
@@ -15,6 +15,7 @@ import pytest
 from conftest import load
 from fake_api import jwt
 from fake_el_retail_api import UNAUTHORIZED, FakeElrApi
+from fake_el_retail_portal import Portal
 
 from custom_components.first_energy.api.el_retail import BRAND_CODE, ElrClient
 from custom_components.first_energy.api.exceptions import ApiError, AuthenticationError
@@ -143,6 +144,42 @@ class TestEndpoints:
             "year": "2026", "productType": "POWER", "viewInterval": "year", "viewMode": "USAGE",
         }
         assert len(months) == 12
+
+    async def test_a_month_is_asked_for_in_both_kwh_and_dollars(self, api, client):
+        portal = Portal()
+        portal.fill(date(2026, 12, 1), date(2026, 12, 3))
+        api.stub_login()
+        for mode in ("USAGE", "COST"):
+            api.queue("usage", payload=portal.month_chart(date(2026, 12, 1), mode))
+
+        days = await client.async_get_daily_totals("5500001", date(2026, 12, 3))
+
+        usage, cost = api.sent("usage")
+        assert usage.query == {
+            "year": "2026", "month": "12", "productType": "POWER",
+            "viewInterval": "month", "viewMode": "USAGE",
+        }
+        assert cost.query == {**usage.query, "viewMode": "COST"}
+        assert [d.day.day for d in days if d.has_data] == [1, 2, 3]
+
+    async def test_a_day_is_asked_for_in_both_kwh_and_dollars(self, api, client):
+        day = date(2026, 12, 3)
+        portal = Portal()
+        portal.fill(day, day)
+        api.stub_login()
+        for mode in ("USAGE", "COST"):
+            api.queue("usage", payload=portal.day_chart(day, mode))
+
+        intervals = await client.async_get_interval_day("5500001", day)
+
+        usage, cost = api.sent("usage")
+        # No leading zeros, as the portal's own pages send it.
+        assert usage.query == {
+            "year": "2026", "month": "12", "day": "3", "productType": "POWER",
+            "viewInterval": "day", "viewMode": "USAGE",
+        }
+        assert cost.query == {**usage.query, "viewMode": "COST"}
+        assert intervals.consumption_kwh == pytest.approx(portal.consumption(day, day))
 
     async def test_transactions_are_read_as_invoices(self, api, client):
         api.stub_login()

@@ -3,13 +3,15 @@
 Energy Locals Retail customers kept their own portal, at
 myaccount.elr.1stenergy.com.au, when the business became 1st Energy. It runs
 a different API from the original portal, shaped around what its pages show:
-a balance, a list of bills and payments, and usage by month.
+a balance, a list of bills and payments, and a usage chart that can be opened
+on a year, a month or a day.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import date
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import date, timedelta
 from decimal import Decimal
 
 from .account import Account
@@ -78,11 +80,14 @@ class ElrFinancials:
 
 @dataclass(frozen=True, slots=True)
 class MonthlyUsage:
-    """One month of electricity, as the portal's usage chart draws it.
+    """One month of electricity, from the usage chart's year view.
 
     `bands` holds consumption by time-of-use band, named as the API names
     them ("Peak", "Off Peak"). Feed-in is kept apart, because it is energy
     sent to the grid rather than drawn from it.
+
+    The portal adds a month up from the days it has readings for, so a month
+    it is still receiving readings for shows a part total.
     """
 
     month: date
@@ -95,5 +100,69 @@ class MonthlyUsage:
 
     @property
     def has_data(self) -> bool:
-        """False for a month the chart shows as zero because it isn't billed yet."""
+        """False for a month the portal has no readings for, shown as zero."""
         return self.consumption_kwh > 0 or bool(self.feed_in_kwh)
+
+    @property
+    def last_day(self) -> date:
+        return next_month(self.month) - timedelta(days=1)
+
+
+@dataclass(frozen=True, slots=True)
+class DayTotals:
+    """One day's totals, from the usage chart's month view.
+
+    `cost_aud` is the price of the electricity used, before GST and without
+    the daily supply charge. The month view also prices feed-in, but at one
+    flat rate that disagrees with the day view for a feed-in tariff that
+    varies through the day, so it isn't kept.
+    """
+
+    day: date
+    consumption_kwh: float
+    feed_in_kwh: float
+    cost_aud: float
+
+    @property
+    def has_data(self) -> bool:
+        """False for a day the portal has no readings for yet, shown as zero."""
+        return self.consumption_kwh > 0 or self.feed_in_kwh > 0
+
+
+# Values against the clock minute each interval starts at, in chart order. On
+# the day the clocks go back a minute can appear twice.
+type Intervals = tuple[tuple[int, float], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class IntervalDay:
+    """One day at the meter's own resolution, from the chart's day view.
+
+    Energy and cost are split by time-of-use band. Costs are before GST.
+    `feed_in_credit` is what the retailer pays for `feed_in`, as a positive
+    amount.
+    """
+
+    day: date
+    energy: Mapping[str, Intervals]
+    cost: Mapping[str, Intervals] = field(default_factory=dict)
+    feed_in: Intervals = ()
+    feed_in_credit: Intervals = ()
+
+    @property
+    def consumption_kwh(self) -> float:
+        return sum(kwh for band in self.energy.values() for _, kwh in band)
+
+    @property
+    def feed_in_kwh(self) -> float:
+        return sum(kwh for _, kwh in self.feed_in)
+
+
+def next_month(month: date) -> date:
+    """The first of the month after the one `month` falls in."""
+    return (month.replace(day=1) + timedelta(days=32)).replace(day=1)
+
+
+def previous_month(month: date) -> date:
+    """The first of the month before the one `month` falls in."""
+    return (month.replace(day=1) - timedelta(days=1)).replace(day=1)

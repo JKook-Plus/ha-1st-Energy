@@ -9,15 +9,23 @@ two-place amounts exact.
 
 from __future__ import annotations
 
-import logging
+import re
+from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from ..domain import ElrAccount, ElrFinancials, ElrService, Invoice, MonthlyUsage
+from ..domain import (
+    DayTotals,
+    ElrAccount,
+    ElrFinancials,
+    ElrService,
+    IntervalDay,
+    Intervals,
+    Invoice,
+    MonthlyUsage,
+)
 from .parsers import ParseError, _date, _decimal, _float, _object, _records
-
-_LOGGER = logging.getLogger(__name__)
 
 
 def _bool(value: Any) -> bool:
@@ -137,58 +145,186 @@ def parse_invoices(payload: Any) -> tuple[Invoice, ...]:
 
 
 # -------------------------------------------------------------------- usage
+#
+# The portal draws every view of usage as one chart: a series per time-of-use
+# band plus one for feed-in, each a list of {category, value} points. The
+# category is a month ("Jan 26"), a day ("Tu 1") or a time ("0:05").
+
+KWH = "kwh"
+DOLLARS = "$"
 
 FEED_IN = "feed"
 
+_SUBTITLE_DATE = re.compile(r"(\d{2})/(\d{2})/(\d{4})")
 
-def _month(category: Any, year: int) -> date | None:
-    """A chart category, "Jan 26" or just "Jan", as the first of that month."""
-    text = str(category or "").strip()
-    for fmt, with_year in (("%b %y", True), ("%b", False)):
+
+def _chart[T](
+    payload: Any, unit: str, read_category: Callable[[str], T | None]
+) -> tuple[dict[str, list[tuple[T, float]]], list[tuple[T, float]]]:
+    """A chart's points, as (consumption by band, feed-in).
+
+    The axis unit is checked, so a chart of dollars can never be read as
+    kilowatt-hours. A chart with no points has nothing to mistake, and is
+    simply empty. So is no chart at all, which the API answers with a 204.
+
+    A category that can't be read is an error, not a point to skip: the
+    total would be short, with nothing to show for it.
+    """
+    if payload is None:
+        return {}, []
+    if not isinstance(payload, dict):
+        raise ParseError(f"usage chart: expected an object, got {type(payload).__name__}")
+
+    bands: dict[str, list[tuple[T, float]]] = {}
+    feed_in: list[tuple[T, float]] = []
+    points = 0
+    for series in _records(payload.get("series") or [], what="usage chart series"):
+        name = str(series.get("name") or "").strip()
+        target = feed_in if FEED_IN in name.lower() else bands.setdefault(name, [])
+        for point in _records(series.get("data") or [], what="usage chart data"):
+            value = _float(point.get("value"))
+            if value is None:
+                continue
+            category = read_category(str(point.get("category") or "").strip())
+            if category is None:
+                raise ParseError(
+                    f"usage chart: can't read category {point.get('category')!r}")
+            target.append((category, value))
+            points += 1
+
+    if points:
+        axes = _records(payload.get("yAxis") or [], what="usage chart yAxis")
+        units = {str(a.get("units") or "").strip().lower() for a in axes}
+        if units != {unit}:
+            raise ParseError(f"usage chart: expected {unit}, got units {sorted(units)}")
+    return bands, feed_in
+
+
+def _chart_start(payload: Any) -> date | None:
+    """The first date in the subtitle: "For 15/12/2026", "From 01/12/2026 to ..."."""
+    found = _SUBTITLE_DATE.search(str(_object(payload).get("subTitle") or ""))
+    if not found:
+        return None
+    day, month, year = map(int, found.groups())
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
+def _check_start(payload: Any, expected: date) -> None:
+    """Refuse a chart of another period.
+
+    Its points carry only a day or a time, so an API that answered with
+    some other month or day would otherwise be filed under this one.
+    """
+    start = _chart_start(payload)
+    if start is not None and start != expected:
+        raise ParseError(f"usage chart: asked for {expected}, got {start}")
+
+
+def _month(text: str, year: int) -> date | None:
+    """"Jan 26" or just "Jan", as the first of that month."""
+    for fmt, value in (("%d %b %y", f"1 {text}"), ("%d %b %Y", f"1 {text} {year}")):
         try:
-            parsed = datetime.strptime(text, fmt)
+            return datetime.strptime(value, fmt).date()
         except ValueError:
             continue
-        return date(parsed.year if with_year else year, parsed.month, 1)
     return None
 
 
+def _clock_minute(text: str) -> int | None:
+    """"16:05" as minutes after midnight."""
+    found = re.fullmatch(r"(\d{1,2}):(\d{2})", text)
+    if not found:
+        return None
+    hour, minute = map(int, found.groups())
+    return hour * 60 + minute if hour < 24 and minute < 60 else None
+
+
 def parse_usage_chart(payload: Any, year: int) -> tuple[MonthlyUsage, ...]:
-    """`GET /api/utility/{id}/usage-chart?viewInterval=year&viewMode=USAGE`.
+    """The year view in kWh: usage by month, oldest first.
 
-    One series per time-of-use band, plus one for feed-in, each holding a
-    value per month. Months come back oldest first. The axis unit is checked,
-    so a chart of dollars can never be read as kilowatt-hours.
+    Empty if the chart is of another year, which is what asking for a year
+    before the account existed may return.
     """
-    if not isinstance(payload, dict):
-        raise ParseError(f"usage chart: expected an object, got {type(payload).__name__}")
-    axes = _records(payload.get("yAxis") or [], what="usage chart yAxis")
-    units = {str(a.get("units") or "").strip().lower() for a in axes}
-    if units != {"kwh"}:
-        raise ParseError(f"usage chart: expected kWh, got units {sorted(units)}")
+    start = _chart_start(payload)
+    if start is not None and start.year != year:
+        return ()
+    bands, feed_in = _chart(payload, KWH, lambda text: _month(text, year))
 
-    bands: dict[date, dict[str, float]] = {}
-    feed_in: dict[date, float] = {}
-    for series in _records(payload.get("series") or [], what="usage chart series"):
-        name = str(series.get("name") or "").strip()
-        for point in _records(series.get("data") or [], what="usage chart data"):
-            month = _month(point.get("category"), year)
-            value = _float(point.get("value"))
-            if month is None or value is None:
-                _LOGGER.debug("Skipping usage point %r in series %r", point, name)
-                continue
-            if FEED_IN in name.lower():
-                feed_in[month] = feed_in.get(month, 0.0) + value
-            else:
-                month_bands = bands.setdefault(month, {})
-                month_bands[name] = month_bands.get(name, 0.0) + value
+    by_month: dict[date, dict[str, float]] = {}
+    for name, points in bands.items():
+        for month, kwh in points:
+            split = by_month.setdefault(month, {})
+            split[name] = split.get(name, 0.0) + kwh
+    exported: dict[date, float] = {}
+    for month, kwh in feed_in:
+        exported[month] = exported.get(month, 0.0) + kwh
 
-    months = sorted(set(bands) | set(feed_in))
     return tuple(
         MonthlyUsage(
             month=m,
-            bands=tuple(bands.get(m, {}).items()),
-            feed_in_kwh=feed_in.get(m),
+            bands=tuple(by_month.get(m, {}).items()),
+            feed_in_kwh=exported.get(m),
         )
-        for m in months
+        for m in sorted(set(by_month) | set(exported)) if m.year == year
+    )
+
+
+def parse_daily_totals(usage: Any, cost: Any, month: date) -> tuple[DayTotals, ...]:
+    """The month view in kWh and in dollars: a total for each day, oldest first."""
+
+    def day(text: str) -> date | None:
+        """"Tu 1": the weekday is dropped, the number is the day."""
+        found = re.search(r"(\d{1,2})$", text)
+        try:
+            return month.replace(day=int(found.group(1))) if found else None
+        except ValueError:
+            return None
+
+    def total(points: list[tuple[date, float]]) -> dict[date, float]:
+        out: dict[date, float] = {}
+        for key, value in points:
+            out[key] = out.get(key, 0.0) + value
+        return out
+
+    for payload in (usage, cost):
+        _check_start(payload, month)
+    used, exported = _chart(usage, KWH, day)
+    priced, _ = _chart(cost, DOLLARS, day)
+
+    consumption = total([p for points in used.values() for p in points])
+    feed_in = total(exported)
+    charge = total([p for points in priced.values() for p in points])
+    return tuple(
+        DayTotals(
+            day=d,
+            consumption_kwh=consumption.get(d, 0.0),
+            feed_in_kwh=feed_in.get(d, 0.0),
+            cost_aud=charge.get(d, 0.0),
+        )
+        for d in sorted(set(consumption) | set(feed_in))
+    )
+
+
+def parse_interval_day(usage: Any, cost: Any, day: date) -> IntervalDay:
+    """The day view in kWh and in dollars, at the meter's own resolution.
+
+    Feed-in is priced as a negative charge, and becomes a positive credit.
+    """
+    for payload in (usage, cost):
+        _check_start(payload, day)
+    used, exported = _chart(usage, KWH, _clock_minute)
+    priced, credited = _chart(cost, DOLLARS, _clock_minute)
+
+    def intervals(bands: dict[str, list[tuple[int, float]]]) -> dict[str, Intervals]:
+        return {name: tuple(points) for name, points in bands.items() if points}
+
+    return IntervalDay(
+        day=day,
+        energy=intervals(used),
+        cost=intervals(priced),
+        feed_in=tuple(exported),
+        feed_in_credit=tuple((minute, -aud) for minute, aud in credited),
     )

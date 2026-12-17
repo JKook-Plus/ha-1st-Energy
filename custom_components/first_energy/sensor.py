@@ -227,6 +227,8 @@ class ElrSensorDescription(SensorEntityDescription):
 
     value: Callable[[ElrData], Decimal | date | float | str | None]
     attributes: Callable[[ElrData], dict[str, Any]] | None = None
+    # As for FirstEnergySensorDescription.
+    from_setup: bool = False
 
 
 EL_RETAIL_SENSORS: tuple[ElrSensorDescription, ...] = (
@@ -259,6 +261,14 @@ EL_RETAIL_SENSORS: tuple[ElrSensorDescription, ...] = (
         device_class=SensorDeviceClass.DATE,
         value=lambda data: inv.due_date if (inv := data.next_invoice) else None,
     ),
+    ElrSensorDescription(
+        key="last_read_date",
+        translation_key="last_read_date",
+        device_class=SensorDeviceClass.DATE,
+        # Readings on this portal can be weeks behind, so this matters more
+        # here than for the original portal.
+        value=lambda data: data.last_read_date,
+    ),
     # No state class: a month's total is a report, not a reading, and
     # long-term statistics of it would chart nothing useful.
     ElrSensorDescription(
@@ -267,8 +277,8 @@ EL_RETAIL_SENSORS: tuple[ElrSensorDescription, ...] = (
         device_class=SensorDeviceClass.ENERGY,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=1,
-        value=lambda data: round(m.consumption_kwh, 3) if (m := data.latest_month) else None,
-        attributes=lambda data: _month_attributes(data.latest_month),
+        value=lambda data: round(m.consumption_kwh, 3) if (m := data.last_full_month) else None,
+        attributes=lambda data: _month_attributes(data.last_full_month),
     ),
     ElrSensorDescription(
         key="latest_month_feed_in",
@@ -278,14 +288,15 @@ EL_RETAIL_SENSORS: tuple[ElrSensorDescription, ...] = (
         suggested_display_precision=1,
         value=lambda data: (
             round(m.feed_in_kwh, 3)
-            if (m := data.latest_month) and m.feed_in_kwh is not None else None),
+            if (m := data.last_full_month) and m.feed_in_kwh is not None else None),
         attributes=lambda data: (
-            {"month": m.month.strftime("%Y-%m")} if (m := data.latest_month) else {}),
+            {"month": m.month.strftime("%Y-%m")} if (m := data.last_full_month) else {}),
     ),
     ElrSensorDescription(
         key="nmi",
         translation_key="nmi",
         entity_category=EntityCategory.DIAGNOSTIC,
+        from_setup=True,
         value=lambda data: data.service.nmi or None,
     ),
 )
@@ -460,6 +471,10 @@ class ElrSensor(CoordinatorEntity[ElrCoordinator], SensorEntity):
             model="EL Retail",
             configuration_url=EL_RETAIL_PORTAL,
         )
+
+    @property
+    def available(self) -> bool:
+        return self.entity_description.from_setup or super().available
 
     @property
     def native_value(self) -> Decimal | date | float | str | None:

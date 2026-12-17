@@ -71,13 +71,6 @@ class FirstEnergyConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
         return FirstEnergyOptionsFlow()
 
-    @classmethod
-    @callback
-    def async_supports_options_flow(cls, config_entry: ConfigEntry) -> bool:
-        # The only option is GST on imported costs, and EL Retail accounts
-        # import none.
-        return bool(config_entry.data.get(CONF_PORTAL, PORTAL_ORIGINAL) == PORTAL_ORIGINAL)
-
     def __init__(self) -> None:
         self._username: str | None = None
         self._password: str | None = None

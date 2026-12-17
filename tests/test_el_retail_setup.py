@@ -8,10 +8,12 @@ and the entities, is the real code. Fixture order is load-bearing, as in
 
 from __future__ import annotations
 
-from typing import Any, ClassVar
+from datetime import date
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from conftest import load
+from fake_el_retail_portal import Portal, portal_client
 from homeassistant import config_entries
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant, State
@@ -19,16 +21,12 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.first_energy.api.el_retail_parsers import (
-    parse_accounts,
-    parse_financials,
-    parse_invoices,
-    parse_usage_chart,
-)
-from custom_components.first_energy.api.exceptions import AuthenticationError
+from custom_components.first_energy.api.el_retail_parsers import parse_accounts
+from custom_components.first_energy.api.exceptions import ApiError, AuthenticationError
 from custom_components.first_energy.config_flow import FirstEnergyConfigFlow
 from custom_components.first_energy.const import (
     CONF_ACCOUNT_ID,
+    CONF_BACKFILL_DONE,
     CONF_PORTAL,
     DOMAIN,
     PORTAL_EL_RETAIL,
@@ -39,46 +37,33 @@ UNIQUE_ID = f"{PORTAL_EL_RETAIL}_{NUMBER}"
 CREDENTIALS = {CONF_USERNAME: "user@example.com", CONF_PASSWORD: "hunter2"}
 
 
-class FakeElrClient:
-    """Enough of `ElrClient` for a full setup, answering from the fixtures."""
-
-    # Years asked for, in order, across every instance.
-    years: ClassVar[list[int]] = []
-    # Which year's chart has billed months; any other year is unbilled.
-    billed_year: ClassVar[int] = 2026
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        pass
-
-    async def async_validate_credentials(self) -> None:
-        return None
-
-    async def async_get_elr_accounts(self):
-        return parse_accounts(load("elr_accounts"))
-
-    async def async_get_accounts(self):
-        return tuple(a.as_account() for a in await self.async_get_elr_accounts())
-
-    async def async_get_financials(self, account_number):
-        return parse_financials(load("elr_financials"))
-
-    async def async_get_invoices(self, account_number):
-        return parse_invoices(load("elr_transactions"))
-
-    async def async_get_monthly_usage(self, utility_account_id, year):
-        self.years.append(year)
-        name = "elr_usage_chart" if year == self.billed_year else "elr_usage_chart_unbilled"
-        return parse_usage_chart(load(name), year)
+@pytest.fixture
+def portal() -> Portal:
+    """Readings from October to part way through December 2026."""
+    portal = Portal()
+    portal.fill(date(2026, 10, 1), date(2026, 12, 14))
+    return portal
 
 
-async def setup_entry(hass: HomeAssistant) -> MockConfigEntry:
+@pytest.fixture(autouse=True)
+def no_import():
+    """These tests are about the sensors; `test_el_retail_import.py` has the import."""
+    with patch(
+        "custom_components.first_energy.el_retail_coordinator.ElrCoordinator"
+        "._maybe_start_import"
+    ):
+        yield
+
+
+async def setup_entry(hass: HomeAssistant, portal: Portal) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN, version=1, minor_version=FirstEnergyConfigFlow.MINOR_VERSION,
         unique_id=UNIQUE_ID,
-        data={**CREDENTIALS, CONF_PORTAL: PORTAL_EL_RETAIL, CONF_ACCOUNT_ID: NUMBER},
+        data={**CREDENTIALS, CONF_PORTAL: PORTAL_EL_RETAIL, CONF_ACCOUNT_ID: NUMBER,
+              CONF_BACKFILL_DONE: True},
     )
     entry.add_to_hass(hass)
-    with patch("custom_components.first_energy.ElrClient", FakeElrClient):
+    with patch("custom_components.first_energy.ElrClient", portal_client(portal)):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
     return entry
@@ -94,10 +79,10 @@ def state(hass: HomeAssistant, key: str) -> State:
 
 class TestSensors:
     async def test_balance_and_next_bill(
-        self, recorder_mock, enable_custom_integrations, hass: HomeAssistant, freezer
+        self, recorder_mock, enable_custom_integrations, hass: HomeAssistant, freezer, portal
     ):
         freezer.move_to("2026-12-16 10:00:00+11:00")
-        await setup_entry(hass)
+        await setup_entry(hass, portal)
 
         assert state(hass, "balance").state == "212.34"
         assert state(hass, "balance").attributes["unit_of_measurement"] == "AUD"
@@ -106,51 +91,99 @@ class TestSensors:
         assert state(hass, "next_invoice_due").state == "2026-12-24"
         assert state(hass, "nmi").state == "4000000001"
 
-    async def test_latest_month_is_the_latest_billed_one(
-        self, recorder_mock, enable_custom_integrations, hass: HomeAssistant, freezer
+    async def test_a_month_still_being_read_is_not_the_last_full_one(
+        self, recorder_mock, enable_custom_integrations, hass: HomeAssistant, freezer, portal
     ):
-        """December shows as zero until it is billed, so November is the latest."""
         freezer.move_to("2026-12-16 10:00:00+11:00")
-        FakeElrClient.years.clear()
-        await setup_entry(hass)
+        await setup_entry(hass, portal)
 
         usage = state(hass, "latest_month_usage")
         assert usage.attributes["month"] == "2026-11"
         assert set(usage.attributes["bands"]) == {"Peak", "Shoulder", "Off Peak"}
-        assert float(usage.state) == round(sum(usage.attributes["bands"].values()), 3)
+        assert float(usage.state) == pytest.approx(
+            portal.consumption(date(2026, 11, 1), date(2026, 11, 30)), abs=0.01)
         assert usage.attributes["unit_of_measurement"] == "kWh"
         assert state(hass, "latest_month_feed_in").attributes["month"] == "2026-11"
-        assert FakeElrClient.years == [2026]
+        assert state(hass, "last_read_date").state == "2026-12-14"
 
-    async def test_early_january_falls_back_to_last_year(
+    async def test_readings_that_stop_part_way_through_last_month(
         self, recorder_mock, enable_custom_integrations, hass: HomeAssistant, freezer
     ):
+        """What the first capture showed: 16 December, with readings to late November."""
+        portal = Portal()
+        portal.fill(date(2026, 10, 1), date(2026, 11, 26))
+        freezer.move_to("2026-12-16 10:00:00+11:00")
+        await setup_entry(hass, portal)
+
+        assert state(hass, "latest_month_usage").attributes["month"] == "2026-10"
+        assert state(hass, "last_read_date").state == "2026-11-26"
+
+    async def test_early_january_shows_december(
+        self, recorder_mock, enable_custom_integrations, hass: HomeAssistant, freezer
+    ):
+        portal = Portal()
+        portal.fill(date(2026, 10, 1), date(2027, 1, 3))
         freezer.move_to("2027-01-05 10:00:00+11:00")
-        FakeElrClient.years.clear()
-        await setup_entry(hass)
+        await setup_entry(hass, portal)
 
-        assert state(hass, "latest_month_usage").attributes["month"] == "2026-11"
-        assert FakeElrClient.years == [2027, 2026]
+        assert state(hass, "latest_month_usage").attributes["month"] == "2026-12"
+        assert state(hass, "last_read_date").state == "2027-01-03"
 
-    async def test_no_original_portal_sensors_are_created(
+    async def test_readings_older_than_last_month_still_give_the_last_day(
+        self, recorder_mock, enable_custom_integrations, hass: HomeAssistant, freezer
+    ):
+        portal = Portal()
+        portal.fill(date(2026, 8, 1), date(2026, 9, 10))
+        freezer.move_to("2026-12-16 10:00:00+11:00")
+        await setup_entry(hass, portal)
+        assert state(hass, "last_read_date").state == "2026-09-10"
+        assert state(hass, "latest_month_usage").attributes["month"] == "2026-08"
+
+    async def test_an_account_with_no_readings_yet(
         self, recorder_mock, enable_custom_integrations, hass: HomeAssistant
     ):
-        entry = await setup_entry(hass)
+        await setup_entry(hass, Portal())
+        assert state(hass, "last_read_date").state == "unknown"
+        assert state(hass, "latest_month_usage").state == "unknown"
+        assert state(hass, "balance").state == "212.34"
+
+    async def test_a_refused_request_for_last_year_means_no_readings_then(
+        self, recorder_mock, enable_custom_integrations, hass: HomeAssistant, freezer, portal
+    ):
+        freezer.move_to("2026-12-16 10:00:00+11:00")
+        portal.errors["year", date(2025, 1, 1)] = ApiError(400, "no such year")
+        await setup_entry(hass, portal)
+        assert state(hass, "latest_month_usage").attributes["month"] == "2026-11"
+
+    async def test_no_original_portal_sensors_are_created(
+        self, recorder_mock, enable_custom_integrations, hass: HomeAssistant, portal
+    ):
+        entry = await setup_entry(hass, portal)
         keys = {
             e.unique_id.removeprefix(f"{UNIQUE_ID}_")
             for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
         }
         assert keys == {
             "balance", "overdue_amount", "next_invoice_amount", "next_invoice_due",
-            "latest_month_usage", "latest_month_feed_in", "nmi",
+            "last_read_date", "latest_month_usage", "latest_month_feed_in", "nmi",
         }
 
-    async def test_has_no_options(
-        self, recorder_mock, enable_custom_integrations, hass: HomeAssistant
+    async def test_has_the_gst_option(
+        self, recorder_mock, enable_custom_integrations, hass: HomeAssistant, portal
     ):
-        """The GST option changes imported costs, and EL Retail imports none."""
-        entry = await setup_entry(hass)
-        assert not FirstEnergyConfigFlow.async_supports_options_flow(entry)
+        entry = await setup_entry(hass, portal)
+        assert FirstEnergyConfigFlow.async_supports_options_flow(entry)
+
+    async def test_the_nmi_survives_a_failed_poll(
+        self, recorder_mock, enable_custom_integrations, hass: HomeAssistant, freezer, portal
+    ):
+        freezer.move_to("2026-12-16 10:00:00+11:00")
+        entry = await setup_entry(hass, portal)
+        portal.errors["year", date(2026, 1, 1)] = ApiError(503, "down")
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert state(hass, "balance").state == "unavailable"
+        assert state(hass, "nmi").state == "4000000001"
 
 
 def patch_flow_client(*, validate_error: Exception | None = None):

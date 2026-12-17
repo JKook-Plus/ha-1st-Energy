@@ -68,6 +68,10 @@ BACKFILL_FAILURES_BEFORE_ISSUE: Final = 5
 # existing user's recorded history.
 STAT_ENERGY: Final = "energy"
 STAT_COST: Final = "cost"
+# Solar export, and the credit paid for it. Home Assistant's own names for
+# the two: energy returned to the grid, and compensation.
+STAT_RETURN: Final = "return"
+STAT_COMPENSATION: Final = "compensation"
 # The supply charge's share of the cost, beside the per-band costs.
 SUPPLY_CHARGE_BAND: Final = "supply_charge"
 

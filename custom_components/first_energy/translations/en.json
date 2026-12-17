@@ -10,7 +10,7 @@
           "password": "Password"
         },
         "data_description": {
-          "portal": "EL Retail accounts show balance, bills and monthly usage. Their usage can't be added to the Energy dashboard yet."
+          "portal": "Choose EL Retail if you sign in at myaccount.elr.1stenergy.com.au."
         }
       },
       "account": {
@@ -47,7 +47,7 @@
           "include_gst": "Include GST"
         },
         "data_description": {
-          "include_gst": "Add 10% GST to the imported costs and the current price, so they match the bill. 1st Energy's prices exclude it. Changing this imports your history again, which takes a few minutes; the Energy dashboard keeps working while it runs."
+          "include_gst": "Add 10% GST to the imported costs and the current price, so they match the bill. 1st Energy's prices exclude it. Changing this imports your history again, which takes a few minutes, or about half an hour for each year of an EL Retail account; the Energy dashboard keeps working while it runs."
         }
       }
     }
@@ -78,10 +78,10 @@
         "name": "Meter data up to"
       },
       "latest_month_usage": {
-        "name": "Latest month's usage"
+        "name": "Last full month's usage"
       },
       "latest_month_feed_in": {
-        "name": "Latest month's feed-in"
+        "name": "Last full month's feed-in"
       },
       "current_price": {
         "name": "Current price"

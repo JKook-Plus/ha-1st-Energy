@@ -7,10 +7,13 @@ from decimal import Decimal
 
 import pytest
 from conftest import load
+from fake_el_retail_portal import FEED_IN, Portal
 
 from custom_components.first_energy.api.el_retail_parsers import (
     parse_accounts,
+    parse_daily_totals,
     parse_financials,
+    parse_interval_day,
     parse_invoices,
     parse_login,
     parse_usage_chart,
@@ -95,7 +98,7 @@ class TestUsageChart:
         assert november.feed_in_kwh is not None and november.feed_in_kwh > 0
         assert november.consumption_kwh == pytest.approx(sum(k for _, k in november.bands))
 
-    def test_unbilled_months_have_no_data(self):
+    def test_months_without_readings_have_no_data(self):
         months = parse_usage_chart(load("elr_usage_chart"), 2026)
         assert [m.month.month for m in months if not m.has_data] == [12]
 
@@ -105,11 +108,88 @@ class TestUsageChart:
         for series in payload["series"]:
             for point in series["data"]:
                 point["category"] = point["category"].split()[0]
-        months = parse_usage_chart(payload, 2025)
-        assert months[0].month == date(2025, 1, 1)
+        months = parse_usage_chart(payload, 2026)
+        assert months[0].month == date(2026, 1, 1)
+
+    def test_a_chart_of_another_year_is_no_data(self):
+        """What asking for a year before the account existed might return."""
+        payload = load("elr_usage_chart")
+        assert parse_usage_chart(payload, 2025) == ()
+        payload["subTitle"] = None
+        assert parse_usage_chart(payload, 2025) == ()
+
+    @pytest.mark.parametrize("payload", [None, {}, {"series": [], "yAxis": []}])
+    def test_no_chart_is_no_data(self, payload):
+        assert parse_usage_chart(payload, 2026) == ()
 
     def test_a_chart_in_dollars_is_refused(self):
         payload = load("elr_usage_chart")
         payload["yAxis"][0]["units"] = "$"
         with pytest.raises(ParseError):
             parse_usage_chart(payload, 2026)
+
+
+DAY = date(2026, 12, 3)
+MONTH = date(2026, 12, 1)
+
+
+@pytest.fixture
+def portal() -> Portal:
+    portal = Portal()
+    portal.fill(MONTH, date(2026, 12, 16))
+    return portal
+
+
+class TestDailyTotals:
+    def test_reads_usage_feed_in_and_cost(self, portal):
+        days = parse_daily_totals(
+            portal.month_chart(MONTH, "USAGE"), portal.month_chart(MONTH, "COST"), MONTH)
+        assert [d.day.day for d in days] == list(range(1, 32))
+        third = days[2]
+        assert third.day == DAY
+        assert third.consumption_kwh == pytest.approx(portal.consumption(DAY, DAY))
+        assert third.feed_in_kwh == pytest.approx(portal.day_total(DAY, FEED_IN, "USAGE"))
+        # The credit for feed-in, a negative charge, isn't in it.
+        assert third.cost_aud == pytest.approx(portal.cost(DAY, DAY), abs=1e-3)
+
+    def test_days_without_readings_have_no_data(self, portal):
+        days = parse_daily_totals(
+            portal.month_chart(MONTH, "USAGE"), portal.month_chart(MONTH, "COST"), MONTH)
+        assert [d.day.day for d in days if d.has_data] == list(range(1, 17))
+
+    def test_a_chart_of_another_month_is_refused(self, portal):
+        with pytest.raises(ParseError, match="asked for 2026-11-01"):
+            parse_daily_totals(
+                portal.month_chart(MONTH, "USAGE"), portal.month_chart(MONTH, "COST"),
+                date(2026, 11, 1))
+
+    def test_the_two_charts_cannot_be_swapped(self, portal):
+        with pytest.raises(ParseError, match="expected kwh"):
+            parse_daily_totals(
+                portal.month_chart(MONTH, "COST"), portal.month_chart(MONTH, "USAGE"), MONTH)
+
+
+class TestIntervalDay:
+    def parse(self, portal: Portal, day: date = DAY):
+        return parse_interval_day(
+            portal.day_chart(DAY, "USAGE"), portal.day_chart(DAY, "COST"), day)
+
+    def test_intervals_are_keyed_by_clock_time(self, portal):
+        day = self.parse(portal)
+        assert day.consumption_kwh == pytest.approx(portal.consumption(DAY, DAY))
+        assert day.energy["Peak"][-1] == (20 * 60 + 55, 0.1)
+        assert len(day.feed_in) == 288
+
+    def test_the_feed_in_credit_is_positive_and_priced_by_the_hour(self, portal):
+        credit = dict(self.parse(portal).feed_in_credit)
+        assert credit[9 * 60] == pytest.approx(0.05 * 0.035, abs=1e-4)
+        assert credit[16 * 60] == pytest.approx(0.05 * 0.1, abs=1e-4)
+
+    def test_a_chart_of_another_day_is_refused(self, portal):
+        with pytest.raises(ParseError):
+            self.parse(portal, date(2026, 12, 4))
+
+    def test_an_unreadable_time_is_refused_not_dropped(self, portal):
+        portal.unreadable_days.add(DAY)
+        with pytest.raises(ParseError, match="half past one"):
+            self.parse(portal)

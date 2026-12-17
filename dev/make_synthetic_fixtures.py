@@ -300,11 +300,11 @@ def elr_month_value(year: int, month: int, series: str) -> float:
     return round(rng.uniform(150, 600), 3)
 
 
-def elr_usage_chart(year: int, billed_through: int) -> dict:
+def elr_usage_chart(year: int, read_through: int) -> dict:
     """The year view of the usage chart: a series per band, plus feed-in.
 
-    Months after `billed_through` are zero, as the portal shows a month
-    until it is billed.
+    Months after `read_through` are zero, as the portal shows a month it
+    has no readings for.
     """
     short = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
              "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -312,7 +312,7 @@ def elr_usage_chart(year: int, billed_through: int) -> dict:
     def data(series: str) -> list[dict]:
         return [
             {"category": f"{name} {year % 100:02d}",
-             "value": elr_month_value(year, m, series) if m <= billed_through else 0.0}
+             "value": elr_month_value(year, m, series) if m <= read_through else 0.0}
             for m, name in enumerate(short, start=1)
         ]
 
@@ -397,8 +397,8 @@ def el_retail_fixtures() -> dict[str, object]:
              "hasDownload": True, "dueDate": "2026-11-23T00:00:00", "amountDue": 0.0,
              "overdueByDays": None, "status": "Paid"},
         ],
-        "elr_usage_chart": elr_usage_chart(2026, billed_through=11),
-        "elr_usage_chart_unbilled": elr_usage_chart(2027, billed_through=0),
+        "elr_usage_chart": elr_usage_chart(2026, read_through=11),
+        "elr_usage_chart_empty": elr_usage_chart(2027, read_through=0),
     }
 
 
