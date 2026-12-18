@@ -150,7 +150,10 @@ Nothing appears automatically; you have to point the dashboard at the
 statistics once. The recent days are written within a minute of setup, so
 if the dropdowns are empty, give it a moment and reload.
 
-Go to **Settings → Dashboards → Energy → Electricity grid → Add grid
+Go to **Settings → Dashboards → Energy**. If the Energy dashboard isn't set
+up yet, this opens its setup wizard, which starts with the grid. Otherwise,
+choose **Edit dashboard** at the top right, either the pencil or in the ⋮
+menu, to open its settings. Under **Electricity grid**, choose **Add grid
 connection**, and in the *Configure grid connection* dialog:
 
 | Field | Set it to |
