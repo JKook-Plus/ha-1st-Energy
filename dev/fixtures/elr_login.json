@@ -1,0 +1,16 @@
+{
+  "result": {
+    "userName": "user@example.com",
+    "displayName": "Example Customer",
+    "token": "elr-token-1"
+  },
+  "isSuccess": true,
+  "messages": [
+    {
+      "messageType": "Success",
+      "code": null,
+      "message": "User authorized",
+      "propertyName": null
+    }
+  ]
+}

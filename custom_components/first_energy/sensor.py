@@ -33,9 +33,11 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from . import FirstEnergyConfigEntry
+from .api.el_retail import PORTAL_BASE as EL_RETAIL_PORTAL
 from .const import CURRENCY, DOMAIN, GST_MULTIPLIER
 from .coordinator import FirstEnergyCoordinator, FirstEnergyData
-from .domain import Plan, Rate, plan_on
+from .domain import MonthlyUsage, Plan, Rate, plan_on
+from .el_retail_coordinator import ElrCoordinator, ElrData
 
 # The CDR's time-of-use rate types, lower-cased.
 TOU_BANDS = ["peak", "off_peak", "shoulder", "solar_sponge"]
@@ -209,12 +211,107 @@ TARIFF_SENSORS: tuple[FirstEnergyTariffSensorDescription, ...] = (
 )
 
 
+def _month_attributes(month: MonthlyUsage | None) -> dict[str, Any]:
+    """Which month a monthly figure is for, and its split by band."""
+    if month is None:
+        return {}
+    return {
+        "month": month.month.strftime("%Y-%m"),
+        "bands": {name: round(kwh, 3) for name, kwh in month.bands},
+    }
+
+
+@dataclass(frozen=True, kw_only=True)
+class ElrSensorDescription(SensorEntityDescription):
+    """A sensor of an account on the EL Retail platform."""
+
+    value: Callable[[ElrData], Decimal | date | float | str | None]
+    attributes: Callable[[ElrData], dict[str, Any]] | None = None
+    # As for FirstEnergySensorDescription.
+    from_setup: bool = False
+
+
+EL_RETAIL_SENSORS: tuple[ElrSensorDescription, ...] = (
+    ElrSensorDescription(
+        key="balance",
+        translation_key="balance",
+        device_class=SensorDeviceClass.MONETARY,
+        state_class=SensorStateClass.TOTAL,
+        native_unit_of_measurement=CURRENCY,
+        value=lambda data: data.financials.balance,
+    ),
+    ElrSensorDescription(
+        key="overdue_amount",
+        translation_key="overdue_amount",
+        device_class=SensorDeviceClass.MONETARY,
+        native_unit_of_measurement=CURRENCY,
+        value=lambda data: data.financials.overdue_amount,
+        attributes=lambda data: {"overdue_invoices": data.financials.overdue_invoices},
+    ),
+    ElrSensorDescription(
+        key="next_invoice_amount",
+        translation_key="next_invoice_amount",
+        device_class=SensorDeviceClass.MONETARY,
+        native_unit_of_measurement=CURRENCY,
+        value=lambda data: inv.amount if (inv := data.next_invoice) else None,
+    ),
+    ElrSensorDescription(
+        key="next_invoice_due",
+        translation_key="next_invoice_due",
+        device_class=SensorDeviceClass.DATE,
+        value=lambda data: inv.due_date if (inv := data.next_invoice) else None,
+    ),
+    ElrSensorDescription(
+        key="last_read_date",
+        translation_key="last_read_date",
+        device_class=SensorDeviceClass.DATE,
+        # Readings on this portal can be weeks behind, so this matters more
+        # here than for the original portal.
+        value=lambda data: data.last_read_date,
+    ),
+    # No state class: a month's total is a report, not a reading, and
+    # long-term statistics of it would chart nothing useful.
+    ElrSensorDescription(
+        key="latest_month_usage",
+        translation_key="latest_month_usage",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=1,
+        value=lambda data: round(m.consumption_kwh, 3) if (m := data.last_full_month) else None,
+        attributes=lambda data: _month_attributes(data.last_full_month),
+    ),
+    ElrSensorDescription(
+        key="latest_month_feed_in",
+        translation_key="latest_month_feed_in",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=1,
+        value=lambda data: (
+            round(m.feed_in_kwh, 3)
+            if (m := data.last_full_month) and m.feed_in_kwh is not None else None),
+        attributes=lambda data: (
+            {"month": m.month.strftime("%Y-%m")} if (m := data.last_full_month) else {}),
+    ),
+    ElrSensorDescription(
+        key="nmi",
+        translation_key="nmi",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        from_setup=True,
+        value=lambda data: data.service.nmi or None,
+    ),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: FirstEnergyConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
+    if isinstance(coordinator, ElrCoordinator):
+        async_add_entities(
+            ElrSensor(coordinator, description) for description in EL_RETAIL_SENSORS)
+        return
     async_add_entities(
         FirstEnergySensor(coordinator, description)
         for description in (*SENSORS, *DIAGNOSTIC_SENSORS)
@@ -350,3 +447,41 @@ class FirstEnergyTariffSensor(CoordinatorEntity[FirstEnergyCoordinator], SensorE
         self._unsub_change = None
         self._schedule_change()
         self.async_write_ha_state()
+
+
+class ElrSensor(CoordinatorEntity[ElrCoordinator], SensorEntity):
+    """A sensor of an account on the EL Retail platform."""
+
+    entity_description: ElrSensorDescription
+    _attr_has_entity_name = True
+
+    def __init__(
+        self,
+        coordinator: ElrCoordinator,
+        description: ElrSensorDescription,
+    ) -> None:
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._attr_unique_id = f"{coordinator.unique_id_prefix}_{description.key}"
+        number = coordinator.account.account_number
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, coordinator.unique_id_prefix)},
+            name=f"1st Energy {number}",
+            manufacturer="1st Energy",
+            model="EL Retail",
+            configuration_url=EL_RETAIL_PORTAL,
+        )
+
+    @property
+    def available(self) -> bool:
+        return self.entity_description.from_setup or super().available
+
+    @property
+    def native_value(self) -> Decimal | date | float | str | None:
+        return self.entity_description.value(self.coordinator.data)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if self.entity_description.attributes is None:
+            return None
+        return self.entity_description.attributes(self.coordinator.data)

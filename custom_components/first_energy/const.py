@@ -14,6 +14,14 @@ DOMAIN: Final = "first_energy"
 CURRENCY: Final = "AUD"
 
 CONF_ACCOUNT_ID: Final = "account_id"
+# Which customer portal, and so which API, the login belongs to. Entries made
+# before EL Retail support have no value, which means the original portal.
+CONF_PORTAL: Final = "portal"
+PORTAL_ORIGINAL: Final = "original"
+# The platform Energy Locals Retail customers were moved to when it became
+# 1st Energy. A separate system with its own logins, not another address for
+# the original API.
+PORTAL_EL_RETAIL: Final = "el_retail"
 CONF_ACCOUNT_NUMBER: Final = "account_number"
 CONF_BACKFILL_DONE: Final = "backfill_complete"
 # First day the backfill has not yet imported, as an ISO date. Written after
@@ -60,6 +68,10 @@ BACKFILL_FAILURES_BEFORE_ISSUE: Final = 5
 # existing user's recorded history.
 STAT_ENERGY: Final = "energy"
 STAT_COST: Final = "cost"
+# Solar export, and the credit paid for it. Home Assistant's own names for
+# the two: energy returned to the grid, and compensation.
+STAT_RETURN: Final = "return"
+STAT_COMPENSATION: Final = "compensation"
 # The supply charge's share of the cost, beside the per-band costs.
 SUPPLY_CHARGE_BAND: Final = "supply_charge"
 

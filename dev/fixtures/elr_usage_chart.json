@@ -1,0 +1,250 @@
+{
+  "title": "Monthly Usage",
+  "subTitle": "From 01/01/2026 to 16/12/2026",
+  "chartType": null,
+  "xAxis": {
+    "name": null,
+    "title": null,
+    "units": null
+  },
+  "yAxis": [
+    {
+      "minimum": 0,
+      "maximum": 2000,
+      "yAxisRight": false,
+      "name": null,
+      "title": "Consumption kWh",
+      "units": " kWh"
+    }
+  ],
+  "series": [
+    {
+      "name": "Peak",
+      "seriesType": "StackingColumn",
+      "stackId": "StackingColumn",
+      "color": "#0062ff",
+      "yAxisId": null,
+      "data": [
+        {
+          "category": "Jan 26",
+          "value": 516.735
+        },
+        {
+          "category": "Feb 26",
+          "value": 294.134
+        },
+        {
+          "category": "Mar 26",
+          "value": 279.609
+        },
+        {
+          "category": "Apr 26",
+          "value": 319.469
+        },
+        {
+          "category": "May 26",
+          "value": 317.351
+        },
+        {
+          "category": "Jun 26",
+          "value": 349.166
+        },
+        {
+          "category": "Jul 26",
+          "value": 287.912
+        },
+        {
+          "category": "Aug 26",
+          "value": 561.287
+        },
+        {
+          "category": "Sep 26",
+          "value": 329.024
+        },
+        {
+          "category": "Oct 26",
+          "value": 163.597
+        },
+        {
+          "category": "Nov 26",
+          "value": 521.614
+        },
+        {
+          "category": "Dec 26",
+          "value": 0.0
+        }
+      ]
+    },
+    {
+      "name": "Standard Feed-in Tariff",
+      "seriesType": "Column",
+      "stackId": null,
+      "color": "#3dd598",
+      "yAxisId": null,
+      "data": [
+        {
+          "category": "Jan 26",
+          "value": 200.304
+        },
+        {
+          "category": "Feb 26",
+          "value": 256.475
+        },
+        {
+          "category": "Mar 26",
+          "value": 581.324
+        },
+        {
+          "category": "Apr 26",
+          "value": 244.568
+        },
+        {
+          "category": "May 26",
+          "value": 239.413
+        },
+        {
+          "category": "Jun 26",
+          "value": 238.819
+        },
+        {
+          "category": "Jul 26",
+          "value": 227.493
+        },
+        {
+          "category": "Aug 26",
+          "value": 249.689
+        },
+        {
+          "category": "Sep 26",
+          "value": 497.929
+        },
+        {
+          "category": "Oct 26",
+          "value": 309.177
+        },
+        {
+          "category": "Nov 26",
+          "value": 484.867
+        },
+        {
+          "category": "Dec 26",
+          "value": 0.0
+        }
+      ]
+    },
+    {
+      "name": "Shoulder",
+      "seriesType": "StackingColumn",
+      "stackId": "StackingColumn",
+      "color": "#0062ff",
+      "yAxisId": null,
+      "data": [
+        {
+          "category": "Jan 26",
+          "value": 291.356
+        },
+        {
+          "category": "Feb 26",
+          "value": 585.113
+        },
+        {
+          "category": "Mar 26",
+          "value": 164.724
+        },
+        {
+          "category": "Apr 26",
+          "value": 361.982
+        },
+        {
+          "category": "May 26",
+          "value": 301.958
+        },
+        {
+          "category": "Jun 26",
+          "value": 563.672
+        },
+        {
+          "category": "Jul 26",
+          "value": 513.171
+        },
+        {
+          "category": "Aug 26",
+          "value": 333.222
+        },
+        {
+          "category": "Sep 26",
+          "value": 237.909
+        },
+        {
+          "category": "Oct 26",
+          "value": 364.203
+        },
+        {
+          "category": "Nov 26",
+          "value": 545.847
+        },
+        {
+          "category": "Dec 26",
+          "value": 0.0
+        }
+      ]
+    },
+    {
+      "name": "Off Peak",
+      "seriesType": "StackingColumn",
+      "stackId": "StackingColumn",
+      "color": "#0062ff",
+      "yAxisId": null,
+      "data": [
+        {
+          "category": "Jan 26",
+          "value": 261.243
+        },
+        {
+          "category": "Feb 26",
+          "value": 224.419
+        },
+        {
+          "category": "Mar 26",
+          "value": 491.172
+        },
+        {
+          "category": "Apr 26",
+          "value": 352.794
+        },
+        {
+          "category": "May 26",
+          "value": 183.651
+        },
+        {
+          "category": "Jun 26",
+          "value": 251.311
+        },
+        {
+          "category": "Jul 26",
+          "value": 444.082
+        },
+        {
+          "category": "Aug 26",
+          "value": 559.585
+        },
+        {
+          "category": "Sep 26",
+          "value": 217.155
+        },
+        {
+          "category": "Oct 26",
+          "value": 498.607
+        },
+        {
+          "category": "Nov 26",
+          "value": 208.033
+        },
+        {
+          "category": "Dec 26",
+          "value": 0.0
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+[
+  {
+    "accountNo": "9100001",
+    "accountName": "Example Customer",
+    "brandCode": "1STNRG_DIRECT",
+    "status": "Open",
+    "isOpen": true,
+    "customerType": "Residential",
+    "properties": [
+      {
+        "propertyNo": "800001",
+        "formattedAddress": "1 Example Street, Exampleton NSW 2000",
+        "address": "1 Example Street",
+        "utilityServices": [
+          {
+            "utilityAccountId": "5500001",
+            "siteIdentifier": "4000000001",
+            "productTypeCode": "POWER",
+            "productType": {
+              "code": "POWER",
+              "name": "Electricity"
+            },
+            "canSubmitMeterRead": false,
+            "status": {
+              "code": "OPEN",
+              "name": "Open"
+            },
+            "isOpen": true
+          },
+          {
+            "utilityAccountId": "5500002",
+            "siteIdentifier": "5300000001",
+            "productTypeCode": "GAS",
+            "productType": {
+              "code": "GAS",
+              "name": "Gas"
+            },
+            "canSubmitMeterRead": true,
+            "status": {
+              "code": "OPEN",
+              "name": "Open"
+            },
+            "isOpen": true
+          }
+        ]
+      }
+    ],
+    "userAccountAuthority": true,
+    "userDefaultAccount": false
+  }
+]

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 
 from homeassistant.components.recorder.models import StatisticData, StatisticMetaData
 from homeassistant.components.recorder.models.statistics import StatisticMeanType
@@ -33,8 +33,10 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     DOMAIN,
+    STAT_COMPENSATION,
     STAT_COST,
     STAT_ENERGY,
+    STAT_RETURN,
     SUPPLY_CHARGE_BAND,
     band_statistic_id,
     statistic_id,
@@ -102,8 +104,10 @@ async def _async_write_series(
     """Write one statistic's hourly values and keep every later row consistent.
 
     `points` are (hour, value) pairs, oldest first. The running sum starts
-    from whatever is stored before the first hour. Any rows stored *after*
-    the last hour were summed from the old values of the hours being
+    from whatever is stored before the first hour. Hours stored *between*
+    the points but not among them keep their value and are summed again
+    with the rest, so the points can be separate days. Any rows stored
+    *after* the last hour were summed from the old values of the hours being
     rewritten, so they are shifted by the difference; without that, filling
     a gap or correcting a day would leave the series dropping where the
     import ends.
@@ -116,8 +120,14 @@ async def _async_write_series(
     running = await _async_sum_before(hass, stat_id, first_hour)
     old_end = await _async_sum_before(hass, stat_id, last_hour + timedelta(hours=1))
 
+    values = {
+        dt_util.utc_from_timestamp(row["start"]): float(row.get("state") or 0.0)
+        for row in await _async_rows(hass, stat_id, first_hour, last_hour)
+    }
+    values.update(points)
+
     rows: list[StatisticData] = []
-    for hour, value in points:
+    for hour, value in sorted(values.items()):
         running += value
         rows.append(StatisticData(start=hour, state=value, sum=running))
 
@@ -221,12 +231,10 @@ async def async_import_buckets(
     if not buckets:
         return 0
 
-    await _async_write_series(
-        hass,
-        _metadata(statistic_id(nmi, STAT_ENERGY), f"{display_name} energy",
-                  UnitOfEnergy.KILO_WATT_HOUR, "energy"),
-        [(b.start, b.energy_kwh) for b in buckets],
-    )
+    # The total energy goes last. What is missing or has changed is worked out
+    # from the totals, so if this is interrupted they must not look finished
+    # while the bands are not.
+    await _async_write_bands(hass, nmi, buckets, display_name)
     # No unit, as core's opower does: the Energy dashboard shows costs in
     # the user's configured currency and ignores a statistic's own unit.
     # Hours without a cost are left out rather than written as free.
@@ -235,7 +243,12 @@ async def async_import_buckets(
         _metadata(statistic_id(nmi, STAT_COST), f"{display_name} cost", None, None),
         [(b.start, b.cost_aud) for b in buckets if b.cost_aud is not None],
     )
-    await _async_write_bands(hass, nmi, buckets, display_name)
+    await _async_write_series(
+        hass,
+        _metadata(statistic_id(nmi, STAT_ENERGY), f"{display_name} energy",
+                  UnitOfEnergy.KILO_WATT_HOUR, "energy"),
+        [(b.start, b.energy_kwh) for b in buckets],
+    )
     await get_instance(hass).async_block_till_done()
 
     _LOGGER.debug(
@@ -243,3 +256,44 @@ async def async_import_buckets(
         len(buckets), nmi, buckets[0].start.isoformat(), buckets[-1].start.isoformat(),
     )
     return len(buckets)
+
+
+async def async_import_feed_in(
+    hass: HomeAssistant,
+    nmi: str,
+    buckets: Sequence[HourlyBucket],
+    *,
+    display_name: str,
+) -> None:
+    """Write solar export and the credit for it, as `async_import_buckets` does usage.
+
+    Both are positive. The Energy dashboard takes them as "energy exported
+    to grid" and "the total money received".
+    """
+    if not buckets:
+        return
+    await _async_write_series(
+        hass,
+        _metadata(statistic_id(nmi, STAT_RETURN), f"{display_name} solar export",
+                  UnitOfEnergy.KILO_WATT_HOUR, "energy"),
+        [(b.start, b.energy_kwh) for b in buckets],
+    )
+    await _async_write_series(
+        hass,
+        _metadata(statistic_id(nmi, STAT_COMPENSATION), f"{display_name} feed-in credit",
+                  None, None),
+        [(b.start, b.cost_aud) for b in buckets if b.cost_aud is not None],
+    )
+    await get_instance(hass).async_block_till_done()
+
+
+async def async_stored_days(
+    hass: HomeAssistant, stat_id: str, first_day: date, tz: tzinfo
+) -> dict[date, float]:
+    """What is stored for each local day from `first_day` on, added up."""
+    start = datetime(first_day.year, first_day.month, first_day.day, tzinfo=tz)
+    totals: dict[date, float] = {}
+    for row in await _async_rows(hass, stat_id, start.astimezone(UTC), None):
+        day = dt_util.utc_from_timestamp(row["start"]).astimezone(tz).date()
+        totals[day] = totals.get(day, 0.0) + float(row.get("state") or 0.0)
+    return totals

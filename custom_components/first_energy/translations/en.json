@@ -3,10 +3,14 @@
     "step": {
       "user": {
         "title": "1st Energy",
-        "description": "Sign in with the email address and password you use for the 1st Energy customer portal.",
+        "description": "Sign in with the email address and password you use for the 1st Energy customer portal. Choose the portal you sign in at: accounts that came from Energy Locals Retail use their own.",
         "data": {
+          "portal": "Customer portal",
           "username": "Email address",
           "password": "Password"
+        },
+        "data_description": {
+          "portal": "Choose EL Retail if you sign in at myaccount.elr.1stenergy.com.au."
         }
       },
       "account": {
@@ -26,7 +30,7 @@
     },
     "error": {
       "cannot_connect": "Could not reach 1st Energy. This usually clears on its own; if it persists, they may have changed their site.",
-      "invalid_auth": "That email address and password were rejected. Check them by signing in at myaccount.1stenergy.com.au.",
+      "invalid_auth": "That email address and password were rejected. Check them by signing in at the portal you chose.",
       "no_accounts": "That login has no electricity connection attached to it.",
       "unknown": "Something unexpected went wrong. Check the Home Assistant log for details."
     },
@@ -43,8 +47,16 @@
           "include_gst": "Include GST"
         },
         "data_description": {
-          "include_gst": "Add 10% GST to the imported costs and the current price, so they match the bill. 1st Energy's prices exclude it. Changing this imports your history again, which takes a few minutes; the Energy dashboard keeps working while it runs."
+          "include_gst": "Add 10% GST to the imported costs and the current price, so they match the bill. 1st Energy's prices exclude it. Changing this imports your history again, which takes a few minutes, or about half an hour for each year of an EL Retail account; the Energy dashboard keeps working while it runs."
         }
+      }
+    }
+  },
+  "selector": {
+    "portal": {
+      "options": {
+        "original": "1st Energy (myaccount.1stenergy.com.au)",
+        "el_retail": "EL Retail (myaccount.elr.1stenergy.com.au)"
       }
     }
   },
@@ -52,6 +64,9 @@
     "sensor": {
       "balance": {
         "name": "Account balance"
+      },
+      "overdue_amount": {
+        "name": "Overdue amount"
       },
       "next_invoice_amount": {
         "name": "Next invoice amount"
@@ -61,6 +76,12 @@
       },
       "last_read_date": {
         "name": "Meter data up to"
+      },
+      "latest_month_usage": {
+        "name": "Last full month's usage"
+      },
+      "latest_month_feed_in": {
+        "name": "Last full month's feed-in"
       },
       "current_price": {
         "name": "Current price"
@@ -98,6 +119,10 @@
     "backfill_failing": {
       "title": "1st Energy history import keeps failing",
       "description": "Importing past usage for meter {nmi} has failed {attempts} times in a row. Recent days are still being updated, and each retry continues from where the last one stopped.\n\nLast error: {error}\n\nIf this persists, check the Home Assistant log for details. It clears on its own once an import succeeds."
+    },
+    "import_failing": {
+      "title": "1st Energy usage import keeps failing",
+      "description": "Importing usage for meter {nmi} from the EL Retail portal has failed {attempts} times in a row, so the Energy dashboard may be missing days. The balance and bill sensors aren't affected. It keeps trying, and continues from what is already stored.\n\nLast error: {error}\n\nIf this persists, check the Home Assistant log for details. It clears on its own once an import succeeds."
     }
   }
 }

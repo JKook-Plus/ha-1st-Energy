@@ -283,9 +283,128 @@ def fixtures() -> dict[str, dict]:
     }
 
 
+# ----------------------------------------------------------- EL Retail
+#
+# The EL Retail platform's API, in the shapes one customer's sanitised browser
+# capture showed. Every value is invented: none of that customer's figures
+# are used.
+
+ELR_ACCOUNT_NUMBER = "9100001"
+ELR_UTILITY_ACCOUNT_ID = "5500001"
+ELR_NMI = "4000000001"
+ELR_BANDS = ("Peak", "Shoulder", "Off Peak")
+
+
+def elr_month_value(year: int, month: int, series: str) -> float:
+    rng = random.Random(f"{year}-{month}-{series}")
+    return round(rng.uniform(150, 600), 3)
+
+
+def elr_usage_chart(year: int, read_through: int) -> dict:
+    """The year view of the usage chart: a series per band, plus feed-in.
+
+    Months after `read_through` are zero, as the portal shows a month it
+    has no readings for.
+    """
+    short = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+             "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+    def data(series: str) -> list[dict]:
+        return [
+            {"category": f"{name} {year % 100:02d}",
+             "value": elr_month_value(year, m, series) if m <= read_through else 0.0}
+            for m, name in enumerate(short, start=1)
+        ]
+
+    series = [
+        {"name": band, "seriesType": "StackingColumn", "stackId": "StackingColumn",
+         "color": "#0062ff", "yAxisId": None, "data": data(band)}
+        for band in ELR_BANDS
+    ]
+    series.insert(1, {"name": "Standard Feed-in Tariff", "seriesType": "Column",
+                      "stackId": None, "color": "#3dd598", "yAxisId": None,
+                      "data": data("feed-in")})
+    return {
+        "title": "Monthly Usage",
+        "subTitle": f"From 01/01/{year} to 16/12/{year}",
+        "chartType": None,
+        "xAxis": {"name": None, "title": None, "units": None},
+        "yAxis": [{"minimum": 0, "maximum": 2000, "yAxisRight": False, "name": None,
+                   "title": "Consumption kWh", "units": " kWh"}],
+        "series": series,
+    }
+
+
+def el_retail_fixtures() -> dict[str, object]:
+    return {
+        "elr_login": {
+            "result": {"userName": "user@example.com", "displayName": "Example Customer",
+                       "token": "elr-token-1"},
+            "isSuccess": True,
+            "messages": [{"messageType": "Success", "code": None,
+                          "message": "User authorized", "propertyName": None}],
+        },
+        "elr_accounts": [{
+            "accountNo": ELR_ACCOUNT_NUMBER,
+            "accountName": "Example Customer",
+            "brandCode": "1STNRG_DIRECT",
+            "status": "Open",
+            "isOpen": True,
+            "customerType": "Residential",
+            "properties": [{
+                "propertyNo": "800001",
+                "formattedAddress": "1 Example Street, Exampleton NSW 2000",
+                "address": "1 Example Street",
+                "utilityServices": [
+                    {"utilityAccountId": ELR_UTILITY_ACCOUNT_ID, "siteIdentifier": ELR_NMI,
+                     "productTypeCode": "POWER",
+                     "productType": {"code": "POWER", "name": "Electricity"},
+                     "canSubmitMeterRead": False,
+                     "status": {"code": "OPEN", "name": "Open"}, "isOpen": True},
+                    {"utilityAccountId": "5500002", "siteIdentifier": "5300000001",
+                     "productTypeCode": "GAS",
+                     "productType": {"code": "GAS", "name": "Gas"},
+                     "canSubmitMeterRead": True,
+                     "status": {"code": "OPEN", "name": "Open"}, "isOpen": True},
+                ],
+            }],
+            "userAccountAuthority": True,
+            "userDefaultAccount": False,
+        }],
+        "elr_financials": {
+            "totalBalance": 212.34,
+            "overdueAmount": 0.0,
+            "minPaymentAmount": 10.0,
+            "maxPaymentAmount": 500.0,
+            "accountClosed": False,
+            "noOfOverdueInvoices": 0,
+            "noOfUpcomingInvoices": 1,
+            "nextInvoiceTimeline": {"isInvoicePaid": False,
+                                    "startDate": "2026-12-10T00:00:00",
+                                    "endDate": "2026-12-24T00:00:00"},
+        },
+        "elr_transactions": [
+            {"reference": "T1003", "description": "Invoice - 202612/1000003",
+             "date": "2026-12-10T14:12:16.143", "debitAmount": 212.34, "creditAmount": None,
+             "hasDownload": True, "dueDate": "2026-12-24T00:00:00", "amountDue": 212.34,
+             "overdueByDays": None, "status": None},
+            {"reference": "T1002", "description": "Payment - Direct Debit",
+             "date": "2026-11-23T00:00:00", "debitAmount": None, "creditAmount": -198.76,
+             "hasDownload": False, "dueDate": None, "amountDue": None,
+             "overdueByDays": None, "status": None},
+            {"reference": "T1001", "description": "Invoice - 202611/1000002",
+             "date": "2026-11-09T11:57:11.203", "debitAmount": 198.76, "creditAmount": None,
+             "hasDownload": True, "dueDate": "2026-11-23T00:00:00", "amountDue": 0.0,
+             "overdueByDays": None, "status": "Paid"},
+        ],
+        "elr_usage_chart": elr_usage_chart(2026, read_through=11),
+        "elr_usage_chart_empty": elr_usage_chart(2027, read_through=0),
+    }
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, payload in fixtures().items():
+    for name, payload in {**fixtures(), **el_retail_fixtures()}.items():
         # The usage files are thousands of generated numbers; one per line
         # would triple their size for no benefit to a reader.
         if name.startswith("usage_"):

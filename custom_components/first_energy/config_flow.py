@@ -16,21 +16,34 @@ from homeassistant.config_entries import (
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import (
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 
-from .api import ApiError, AuthenticationError, FirstEnergyClient, FirstEnergyError
+from .api import ApiError, AuthenticationError, ElrClient, FirstEnergyClient, FirstEnergyError
 from .const import (
     CONF_ACCOUNT_ID,
     CONF_ACCOUNT_NUMBER,
     CONF_BACKFILL_CURSOR,
     CONF_BACKFILL_DONE,
     CONF_INCLUDE_GST,
+    CONF_PORTAL,
     DOMAIN,
+    PORTAL_EL_RETAIL,
+    PORTAL_ORIGINAL,
 )
 from .domain import Account
 
 _LOGGER = logging.getLogger(__name__)
 
 STEP_USER_SCHEMA = vol.Schema({
+    vol.Required(CONF_PORTAL, default=PORTAL_ORIGINAL): SelectSelector(SelectSelectorConfig(
+        options=[PORTAL_ORIGINAL, PORTAL_EL_RETAIL],
+        translation_key=CONF_PORTAL,
+        mode=SelectSelectorMode.LIST,
+    )),
     vol.Required(CONF_USERNAME): str,
     vol.Required(CONF_PASSWORD): str,
 })
@@ -61,12 +74,18 @@ class FirstEnergyConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         self._username: str | None = None
         self._password: str | None = None
+        self._portal: str = PORTAL_ORIGINAL
         self._accounts: tuple[Account, ...] = ()
 
-    async def _async_fetch_accounts(self, username: str, password: str) -> tuple[Account, ...]:
-        client = FirstEnergyClient(
-            async_get_clientsession(self.hass), username, password
-        )
+    async def _async_fetch_accounts(
+        self, username: str, password: str, portal: str
+    ) -> tuple[Account, ...]:
+        session = async_get_clientsession(self.hass)
+        client: FirstEnergyClient | ElrClient
+        if portal == PORTAL_EL_RETAIL:
+            client = ElrClient(session, username, password)
+        else:
+            client = FirstEnergyClient(session, username, password)
         await client.async_validate_credentials()
         return await client.async_get_accounts()
 
@@ -76,9 +95,10 @@ class FirstEnergyConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
+            portal = user_input.get(CONF_PORTAL, PORTAL_ORIGINAL)
             try:
                 accounts = await self._async_fetch_accounts(
-                    user_input[CONF_USERNAME], user_input[CONF_PASSWORD]
+                    user_input[CONF_USERNAME], user_input[CONF_PASSWORD], portal
                 )
             except AuthenticationError:
                 errors["base"] = "invalid_auth"
@@ -97,13 +117,16 @@ class FirstEnergyConfigFlow(ConfigFlow, domain=DOMAIN):
                 else:
                     self._username = user_input[CONF_USERNAME]
                     self._password = user_input[CONF_PASSWORD]
+                    self._portal = portal
                     self._accounts = tuple(usable)
                     if len(usable) == 1:
                         return await self._async_create(usable[0])
                     return await self.async_step_account()
 
         return self.async_show_form(
-            step_id="user", data_schema=STEP_USER_SCHEMA, errors=errors
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(STEP_USER_SCHEMA, user_input),
+            errors=errors,
         )
 
     async def async_step_account(
@@ -129,11 +152,17 @@ class FirstEnergyConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _async_create(self, account: Account) -> ConfigFlowResult:
         # Keyed on the account id so the same account cannot be added twice,
         # while a second account on the same login still gets its own entry.
-        await self.async_set_unique_id(account.account_id)
+        # The two portals number accounts independently, so an EL Retail id
+        # carries a prefix that keeps it from matching an original one.
+        unique_id = account.account_id
+        if self._portal == PORTAL_EL_RETAIL:
+            unique_id = f"{PORTAL_EL_RETAIL}_{account.account_id}"
+        await self.async_set_unique_id(unique_id)
         self._abort_if_unique_id_configured()
         return self.async_create_entry(
             title=f"1st Energy {account.account_number}",
             data={
+                CONF_PORTAL: self._portal,
                 CONF_USERNAME: self._username,
                 CONF_PASSWORD: self._password,
                 CONF_ACCOUNT_ID: account.account_id,
@@ -159,8 +188,9 @@ class FirstEnergyConfigFlow(ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             username = entry.data[CONF_USERNAME]
+            portal = entry.data.get(CONF_PORTAL, PORTAL_ORIGINAL)
             try:
-                await self._async_fetch_accounts(username, user_input[CONF_PASSWORD])
+                await self._async_fetch_accounts(username, user_input[CONF_PASSWORD], portal)
             except AuthenticationError:
                 errors["base"] = "invalid_auth"
             except (ApiError, FirstEnergyError):
